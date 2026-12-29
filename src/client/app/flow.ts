@@ -1,0 +1,31 @@
+import type { Transitions } from '../../core/lib/fsm.ts';
+
+/**
+ * As telas do jogo. As fases DENTRO da partida (anúncio, contagem, jogo,
+ * placar) são outra máquina, em core/match: aquela manda, esta acompanha.
+ * Opções não é um estado: é uma sobreposição que abre por cima de qualquer tela.
+ */
+export type AppState =
+  | 'boot'
+  | 'home'
+  | 'play'
+  | 'lobby'
+  | 'match'
+  | 'podium'
+  | 'skins'
+  | 'shop'
+  | 'rewards'
+  | 'tutorial';
+
+export const APP_FLOW: Transitions<AppState> = {
+  boot: ['home', 'tutorial'],
+  home: ['play', 'skins', 'shop', 'rewards', 'tutorial'],
+  play: ['home', 'lobby'],
+  lobby: ['match', 'home'],
+  match: ['podium', 'lobby', 'home'],
+  podium: ['lobby', 'home', 'rewards'],
+  skins: ['home', 'shop', 'rewards'],
+  shop: ['home', 'skins', 'rewards'],
+  rewards: ['home', 'skins', 'play'],
+  tutorial: ['home', 'play'],
+};

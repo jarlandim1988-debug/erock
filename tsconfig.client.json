@@ -5,5 +5,5 @@
     "types": ["vite/client"],
     "tsBuildInfoFile": "./node_modules/.cache/client.tsbuildinfo"
   },
-  "include": ["src/client", "src/minigames/*/view.ts", "src/minigames/views.ts"]
+  "include": ["src/client", "src/minigames/*/view.ts", "src/minigames/views.ts", "tests/client"]
 }

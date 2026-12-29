@@ -109,3 +109,10 @@ export function frameShot(shot: CameraShot, view: Viewport, fov: number): Framed
     shiftY: (view.top - view.bottom) / 2,
   };
 }
+
+/** Converte o direcional (x para a direita, y para baixo, na tela) para o mundo. */
+export function screenToWorld(x: number, y: number, yaw: number): { x: number; y: number } {
+  const cos = Math.cos(yaw);
+  const sin = Math.sin(yaw);
+  return { x: x * cos - y * sin, y: x * sin + y * cos };
+}
