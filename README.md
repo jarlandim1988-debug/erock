@@ -35,6 +35,10 @@ Qualquer hospedagem que rode Node e aceite WebSocket serve. Instale com `npm ci`
 
 Sem servidor (por exemplo, em hospedagem só de arquivos), o jogo funciona no modo local: contra bots ou a dois no mesmo teclado.
 
+### Link público no GitHub Pages
+
+O fluxo `.github/workflows/pages.yml` publica o jogo em https://jarlandim1988-debug.github.io/erock/ a cada mudança na `main`. Ele precisa de um ajuste único: em **Settings > Pages**, escolha **GitHub Actions** em **Source**. O Pages só entrega arquivos, então lá vale o modo local; as salas online precisam de um servidor.
+
 ## Controles
 
 | | Mover | Investida |
