@@ -37,8 +37,12 @@ export function podiumScreen(app: App): Screen {
   async function pay(id: string, place: number): Promise<void> {
     const stats = match.stats[id] ?? { wins: 0, hits: 0, kos: 0 };
     const payout = await app.economy.finishMatch({
-      place, players: table.length, rounds: match.rounds, roundWins: stats.wins, hits: stats.hits, kos: stats.kos, seconds: app.matchSeconds,
+      id: match.id, place, players: table.length, rounds: match.rounds, roundWins: stats.wins, hits: stats.hits, kos: stats.kos, seconds: app.matchSeconds,
     });
+    if (payout.lines.length === 0) {
+      fill(receipt, h('li', null, 'O prêmio desta partida já está na sua conta.'));
+      return;
+    }
     fill(
       receipt,
       payout.lines.map((line) => h('li', null, h('span', null, line.label), coins(`+${line.coins}`))),

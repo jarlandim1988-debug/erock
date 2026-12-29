@@ -23,6 +23,8 @@ export interface RewardCard {
 
 /** O que uma partida terminada conta para a economia. */
 export interface MatchSummary {
+  /** Identidade da partida: a mesma nunca é paga duas vezes. */
+  id: string;
   place: number;
   players: number;
   rounds: number;
@@ -208,6 +210,8 @@ const PLACE_COINS = [10, 7, 5, 3] as const;
 
 /** Paga a partida, soma estatísticas e avança missões e tempo jogado. */
 export function recordMatch(profile: Profile, match: MatchSummary, now: Date): { profile: Profile; payout: Payout } {
+  // Recarregar a página no pódio volta ao pódio, mas não ao caixa.
+  if (match.id === profile.lastMatch) return { profile, payout: { total: 0, lines: [] } };
   const lines = [
     { label: 'Participação', coins: match.rounds * 5 },
     { label: `${match.place}º lugar`, coins: match.rounds * (PLACE_COINS[match.place - 1] ?? 1) },
@@ -225,6 +229,7 @@ export function recordMatch(profile: Profile, match: MatchSummary, now: Date): {
     payout: { total, lines },
     profile: {
       ...profile,
+      lastMatch: match.id,
       coins: profile.coins + total,
       stats: {
         matches: stats.matches + 1,

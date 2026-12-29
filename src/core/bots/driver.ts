@@ -25,11 +25,16 @@ export class BotDriver {
     for (const id of ids) this.add(id);
   }
 
-  /** Assume um jogador (também usado quando alguém cai da rede no meio da partida). */
+  /** Assume um jogador (também usado enquanto alguém está sem conexão). */
   add(id: string): void {
     if (this.bots.has(id)) return;
     const mind: BotMind = { rng: this.rng, skill: this.rng.range(0.3, 0.95), memory: {} };
     this.bots.set(id, { mind, wait: this.rng.range(0, 0.3), home: null });
+  }
+
+  /** Devolve o jogador para quem voltou. */
+  remove(id: string): void {
+    this.bots.delete(id);
   }
 
   step(round: Round, dt: number): void {

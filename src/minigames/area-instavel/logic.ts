@@ -1,5 +1,5 @@
 import { feelsLikeShoving, findShove, steer, wobble, type Danger } from '../../core/bots/steering.ts';
-import { TAU, approach, clamp, clamp01, lerp, normalize, round2, type Vec } from '../../core/lib/math.ts';
+import { TAU, approach, clamp, clamp01, lerp, normalize, round2, round3, type Vec } from '../../core/lib/math.ts';
 import { Minigame, type Arena, type BotMind, type Intent, type MinigameDef } from '../../core/minigame/minigame.ts';
 import type { Surface } from '../../core/sim/types.ts';
 import type { Player, World } from '../../core/sim/world.ts';
@@ -12,6 +12,11 @@ export interface AreaState {
   r: number;
   /** Acumula sem dar a volta, para girar liso na interpolação. */
   angle: number;
+  /** No ritmo de agora, por segundo: translação, giro e encolhimento. */
+  vx: number;
+  vy: number;
+  spin: number;
+  squeeze: number;
   shrinking: boolean;
 }
 
@@ -26,13 +31,14 @@ export const SHAPE = { squareSide: 0.88, crossArm: 0.42, ringHole: 0.32 } as con
 
 type Mood = 'gira' | 'anda' | 'encolhe';
 
+const MIN_RADIUS = 0.6;
 /** Depois disto a área encolhe sem parar: alguém vai cair. */
 const FINAL_AT = 38;
 
 /** A única plataforma do mundo anda, gira e encolhe. Jogue os outros para fora. */
 class AreaInstavel extends Minigame<AreaState, AreaLayout> {
   readonly arena: Arena = { width: 24, height: 14.5, walls: false };
-  private readonly shape: AreaShape;
+  private shape: AreaShape;
   private x: number;
   private y: number;
   private r: number;
@@ -43,8 +49,9 @@ class AreaInstavel extends Minigame<AreaState, AreaLayout> {
   private spinTarget = 0;
   private cruise = 0;
   private waypoint: Vec;
-  /** Quanto ainda falta encolher neste espasmo. */
+  /** Quanto ainda falta encolher neste espasmo, e a velocidade com que encolhe agora. */
   private toShrink = 0;
+  private squeeze = 0;
   private moods: Mood[] = [];
   private nextMoodAt = 2.5;
   private finale = false;
@@ -85,20 +92,27 @@ class AreaInstavel extends Minigame<AreaState, AreaLayout> {
     if (now >= this.nextMoodAt) this.changeMood(now);
 
     this.spin = approach(this.spin, this.spinTarget, 2, dt);
-    this.angle += this.spin * dt;
-
     this.cruiseTowardWaypoint(dt);
-    this.x += this.vx * dt;
-    this.y += this.vy * dt;
-
-    const squeeze = Math.min(this.toShrink, dt * 1.1);
-    this.toShrink -= squeeze;
-    this.r -= squeeze;
     if (now > FINAL_AT) {
       if (!this.finale) this.world.say('VAI SUMIR!');
       this.finale = true;
-      this.r = Math.max(0.6, this.r - 0.16 * dt);
     }
+    this.squeeze = (this.toShrink > 0 ? 1.1 : 0) + (this.finale ? 0.16 : 0);
+    this.toShrink = Math.max(0, this.toShrink - 1.1 * dt);
+    this.coast(dt);
+  }
+
+  /** A plataforma segue no ritmo em que está. */
+  override coast(dt: number): void {
+    this.angle += this.spin * dt;
+    this.x += this.vx * dt;
+    this.y += this.vy * dt;
+    this.r = Math.max(MIN_RADIUS, this.r - this.squeeze * dt);
+  }
+
+  override restore(state: AreaState, layout: AreaLayout): void {
+    const { x, y, r, angle, vx, vy, spin, squeeze, shrinking } = state;
+    Object.assign(this, { x, y, r, angle, vx, vy, spin, squeeze, finale: shrinking, shape: layout.shape });
   }
 
   state(): AreaState {
@@ -106,7 +120,11 @@ class AreaInstavel extends Minigame<AreaState, AreaLayout> {
       x: round2(this.x),
       y: round2(this.y),
       r: round2(this.r),
-      angle: round2(this.angle),
+      angle: round3(this.angle),
+      vx: round2(this.vx),
+      vy: round2(this.vy),
+      spin: round2(this.spin),
+      squeeze: round2(this.squeeze),
       shrinking: this.toShrink > 0 || this.finale,
     };
   }

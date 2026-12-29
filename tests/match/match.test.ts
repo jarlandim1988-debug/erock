@@ -14,7 +14,7 @@ const ledge = plainDef({
 });
 
 const makeMatch = (rounds: number, players = [human('a'), human('b')], minigames = [ledge]) =>
-  new Match({ players, minigames, rounds, seed: 9 });
+  new Match({ id: 'm1', players, minigames, rounds, seed: 9 });
 
 /** Avança até a condição valer; falha se demorar demais. */
 function until(match: Match, done: () => boolean, limit = 600): void {
@@ -39,10 +39,11 @@ describe('Match', () => {
 
   test('ninguém se mexe antes do VALENDO', () => {
     const match = makeMatch(1);
-    const spawned = match.snapshot().players;
+    const places = () => match.snapshot().players.map(({ x, y, z }) => [x, y, z]);
+    const spawned = places();
     match.setInput('a', { x: 1, y: 0, press: 0 });
     until(match, () => match.phase === 'playing');
-    expect(match.snapshot().players).toEqual(spawned);
+    expect(places()).toEqual(spawned);
   });
 
   test('apertar o botão durante a contagem não vira uma investida no VALENDO', () => {
@@ -126,6 +127,29 @@ describe('Match', () => {
     const scores = Object.values(match.header().scores);
     expect(scores).toHaveLength(3);
     expect(Math.max(...scores)).toBeGreaterThan(0);
+  });
+
+  test('quem volta reassume o próprio boneco, e apertos antigos não viram investida', () => {
+    const flat = plainDef({ seconds: 30 });
+    const match = makeMatch(1, [human('a'), human('b')], [flat]);
+    match.setInput('a', { x: 0, y: 0, press: 6 });
+    until(match, () => match.phase === 'playing');
+    match.takeOver('a');
+    for (let i = 0; i < 30; i++) match.step(TICK);
+    match.giveBack('a');
+    match.drainEvents();
+    match.setInput('a', { x: 0, y: 0, press: 9 });
+    for (let i = 0; i < 30; i++) match.step(TICK);
+    expect(match.drainEvents().filter((e) => e.k === 'dash')).toEqual([]);
+
+    const where = () => match.snapshot().players.find((p) => p.id === 'a') as { x: number };
+    const before = where().x;
+    match.setInput('a', { x: 1, y: 0, press: 9 });
+    for (let i = 0; i < 30; i++) match.step(TICK);
+    expect(where().x - before).toBeGreaterThan(1.5);
+    match.setInput('a', { x: 0, y: 0, press: 10 });
+    for (let i = 0; i < 3; i++) match.step(TICK);
+    expect(match.drainEvents().filter((e) => e.k === 'dash')).toHaveLength(1);
   });
 
   test('o cabeçalho muda de versão quando algo muda, e só então', () => {

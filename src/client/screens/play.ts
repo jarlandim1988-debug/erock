@@ -1,7 +1,7 @@
 import { cleanName, NAME_LIMIT } from '../../core/room/protocol.ts';
 import type { App, Screen } from '../app/app.ts';
 import { localTransport } from '../net/local-transport.ts';
-import { probeServer, serverUrl, socketTransport } from '../net/socket-transport.ts';
+import { hasRemoteServer } from '../net/server-url.ts';
 import { ShowScene } from '../render/show-scene.ts';
 import { seatColor } from '../render/palette.ts';
 import { button, screenHeader } from '../ui/components.ts';
@@ -13,7 +13,6 @@ export function playScreen(app: App): Screen {
   const scene = new ShowScene('solo', app.stage.quality);
   scene.setFigures([{ id: 'eu', loadout: app.economy.profile.equipped, color: seatColor(0) }]);
   app.stage.show(scene);
-  let online: boolean | null = null;
 
   const saveName = (): void => {
     const typed = cleanName(name.value);
@@ -39,19 +38,17 @@ export function playScreen(app: App): Screen {
     app.audio.play('click');
     run();
   };
-  const quick = act(() => {
-    if (online) app.enterRoom(socketTransport(serverUrl()), { t: 'quick', profile: app.roomProfile() });
-    else local(5, true);
+  /** Online se houver servidor (mesmo dormindo); senão, a mesma coisa neste aparelho. */
+  const start = (entry: 'quick' | 'create', here: () => void) => act(() => {
+    if (app.server.state === 'offline') here();
+    else void app.enterOnline({ t: entry, profile: app.roomProfile() }, hasRemoteServer ? undefined : here);
   });
-  const create = act(() => {
-    if (online) app.enterRoom(socketTransport(serverUrl()), { t: 'create', profile: app.roomProfile() });
-    else local(3, false);
-  });
+  const quick = start('quick', () => local(5, true));
+  const create = start('create', () => local(3, false));
   const join = act(() => {
     const typed = code.value.trim();
-    if (!online) app.toast('Entrar por código precisa do servidor online.', 'bad');
-    else if (typed.length < 4) app.toast('O código tem 4 letras ou números.', 'bad');
-    else app.enterRoom(socketTransport(serverUrl()), { t: 'join', code: typed, profile: app.roomProfile() });
+    if (typed.length < 4) app.toast('O código tem 4 letras ou números.', 'bad');
+    else void app.enterOnline({ t: 'join', code: typed, profile: app.roomProfile() });
   });
 
   const mode = (title: string, text: string, image: IconName, tone: string, onClick: () => void): HTMLButtonElement =>
@@ -60,27 +57,38 @@ export function playScreen(app: App): Screen {
   const modes = h('div', { class: 'stack', style: { padding: '0' } });
   const status = h('p', { class: 'status' }, 'Procurando o servidor…');
   const paint = (): void => {
-    const joinButton = button({ label: 'Entrar', tone: 'dark', onClick: join, disabled: online === false });
+    const { state } = app.server;
+    const online = state !== 'offline';
+    const invited = online && app.invite !== null;
     fill(
       modes,
-      mode('Partida rápida', online === false ? 'Contra 5 bots, começa agora' : 'Com quem estiver online; bots completam', 'bolt', 'btn-primary', quick),
-      mode('Criar sala', online === false ? 'Neste aparelho: bots ou alguém no mesmo teclado' : 'Chame os amigos com um código', 'users', 'btn-go', create),
-      h('div', { class: 'field' }, h('label', { for: 'codigo' }, 'Entrar com código'), h('div', { class: 'field-row' }, code, joinButton)),
+      invited &&
+        h(
+          'div', { class: 'invite' },
+          h('p', null, 'Você foi convidado para a sala ', h('b', null, app.invite)),
+          button({ label: 'Entrar na sala', icon: 'users', tone: 'primary', size: 'big', onClick: join, attrs: { 'data-focus': true } }),
+        ),
+      mode('Partida rápida', online ? 'Com quem estiver online; bots completam' : 'Contra 5 bots, começa agora', 'bolt', invited ? '' : 'btn-primary', quick),
+      mode('Criar sala', online ? 'Chame os amigos com um link' : 'Neste aparelho: bots ou alguém no mesmo teclado', 'users', invited ? '' : 'btn-go', create),
+      !invited && h('div', { class: 'field' }, h('label', { for: 'codigo' }, 'Entrar com código'), h('div', { class: 'field-row' }, code, button({ label: 'Entrar', tone: 'dark', onClick: join, disabled: !online }))),
+      online && mode('Treinar com bots', 'Sala neste aparelho, sem internet', 'bot', '', act(() => local(3, false))),
+      !online && hasRemoteServer && button({ label: 'Procurar o servidor de novo', icon: 'users', onClick: () => app.server.check() }),
     );
-    if (online) modes.append(mode('Treinar com bots', 'Sala neste aparelho, sem internet', 'bot', '', act(() => local(3, false))));
-    code.disabled = online === false;
-    status.className = `status ${online === null ? '' : online ? 'is-on' : 'is-off'}`;
-    status.textContent =
-      online === null ? 'Procurando o servidor…' : online ? 'Servidor online' : 'Sem servidor por perto: jogue neste aparelho com bots ou a dois no teclado.';
+    code.disabled = !online;
+    status.className = `status ${{ checking: '', waking: 'is-waking', online: 'is-on', offline: 'is-off' }[state]}`;
+    status.textContent = {
+      checking: 'Procurando o servidor…',
+      waking: 'O servidor está acordando (até 1 minuto). Pode criar a sala: eu espero com você.',
+      online: 'Servidor online',
+      offline: hasRemoteServer
+        ? 'O servidor online não respondeu. Dá para jogar neste aparelho com bots ou a dois no teclado.'
+        : 'Sem servidor por perto: jogue neste aparelho com bots ou a dois no teclado.',
+    }[state];
   };
+  if (app.invite) code.value = app.invite;
   paint();
-
-  let gone = false;
-  void probeServer(serverUrl()).then((found) => {
-    if (gone) return;
-    online = found;
-    paint();
-  });
+  const off = app.server.events.on('change', paint);
+  app.server.check();
 
   return {
     el: h(
@@ -88,11 +96,11 @@ export function playScreen(app: App): Screen {
       screenHeader('Jogar', () => app.go('home')),
       h(
         'div', { class: 'side', 'data-cover': true },
-        h('div', { class: 'panel stack scroll' }, h('div', { class: 'field' }, h('label', { for: 'nome' }, 'Seu nome'), name), modes, status),
+        h('div', { class: 'panel stack scroll' }, h('div', { class: 'field' }, h('label', { for: 'nome' }, 'Seu nome'), name), status, modes),
       ),
     ),
     dispose() {
-      gone = true;
+      off();
       if (app.flow.current === 'home') app.leaveRoom();
     },
   };

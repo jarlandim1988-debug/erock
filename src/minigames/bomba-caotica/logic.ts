@@ -9,8 +9,8 @@ export type BombaMode = 'normal' | 'turbo' | 'lento' | 'sabao';
 
 export interface BombaState {
   mode: BombaMode;
-  /** `heat` vai de 0 (recém-acesa) a 1 (explode agora). */
-  bombs: { id: number; holder: string; heat: number }[];
+  /** `heat` vai de 0 (recém-acesa) a 1 (explode agora), em `total` segundos. */
+  bombs: { id: number; holder: string; heat: number; total: number }[];
 }
 
 export interface BombaLayout {
@@ -37,10 +37,14 @@ const MODES: Record<BombaMode, { speed: number; knock: number; grip: number; say
 const BLAST_RADIUS = 3.4;
 const HOLDER_PACE = 1.16;
 
+const pillar = (index: number, x: number, y: number, r: number): Obstacle => ({
+  id: `pilar${index}`, ax: x, ay: y, bx: x, by: y, r, vx: 0, vy: 0, spin: 0, px: x, py: y, kick: 6,
+});
+
 /** Batata quente com explosivo: encoste em alguém para se livrar da bomba. */
 class BombaCaotica extends Minigame<BombaState, BombaLayout> {
   readonly arena: Arena = { width: 21, height: 12.5, walls: true };
-  private readonly pillars: Obstacle[];
+  private pillars: Obstacle[];
   private bombs: Bomb[] = [];
   private mode: BombaMode = 'normal';
   private upcomingModes: BombaMode[] = [];
@@ -104,8 +108,23 @@ class BombaCaotica extends Minigame<BombaState, BombaLayout> {
   state(): BombaState {
     return {
       mode: this.mode,
-      bombs: this.bombs.map((b) => ({ id: b.id, holder: b.holder.id, heat: round2(1 - b.fuse / b.total) })),
+      bombs: this.bombs.map((b) => ({
+        id: b.id, holder: b.holder.id, heat: round2(1 - b.fuse / b.total), total: round2(b.total),
+      })),
     };
+  }
+
+  override restore(state: BombaState, layout: BombaLayout): void {
+    this.mode = state.mode;
+    this.pillars = layout.pillars.map(({ x, y, r }, i) => pillar(i, x, y, r));
+    this.bombs = state.bombs.flatMap(({ id, holder, heat, total }) => {
+      const player = this.world.find(holder);
+      return player ? [{ id, holder: player, fuse: (1 - heat) * total, total, sticky: 0 }] : [];
+    });
+  }
+
+  override coast(dt: number): void {
+    for (const bomb of this.bombs) bomb.fuse = Math.max(0, bomb.fuse - dt);
   }
 
   layout(): BombaLayout {
@@ -182,11 +201,7 @@ class BombaCaotica extends Minigame<BombaState, BombaLayout> {
       [dx, -dy + tilt],
       [-dx, dy - tilt],
     ] as const;
-    return spots.map(([ox, oy], i) => {
-      const x = this.arena.width / 2 + ox;
-      const y = this.arena.height / 2 + oy;
-      return { id: `pilar${i}`, ax: x, ay: y, bx: x, by: y, r: 0.8, vx: 0, vy: 0, spin: 0, px: x, py: y, kick: 6 };
-    });
+    return spots.map(([ox, oy], i) => pillar(i, this.arena.width / 2 + ox, this.arena.height / 2 + oy, 0.8));
   }
 
   // -------------------------------------------------------------------- bots

@@ -2,6 +2,7 @@ import type { RoomInfo, SeatInfo } from '../../core/room/protocol.ts';
 import { MAX_SEATS, ROUND_CHOICES } from '../../core/room/room.ts';
 import type { App, Screen } from '../app/app.ts';
 import { prefersTouch } from '../input/touch-pad.ts';
+import { inviteUrl } from '../net/invite.ts';
 import { seatColor } from '../render/palette.ts';
 import { ShowScene } from '../render/show-scene.ts';
 import { button, screenHeader, segmented } from '../ui/components.ts';
@@ -86,26 +87,36 @@ export function lobbyScreen(app: App): Screen {
     return h(
       'div', { class: 'room-code' },
       h('div', null, h('small', null, 'Código da sala'), h('b', null, room.code)),
-      button({ label: 'Copiar', icon: 'copy', size: 'small', onClick: () => void copy(room.code) }),
+      button({ label: 'Convidar', icon: 'share', tone: 'primary', onClick: () => void invite(room.code) }),
     );
   };
 
-  const copy = async (code: string): Promise<void> => {
+  /** No celular abre a folha de compartilhar; no computador, copia o link. */
+  const invite = async (code: string): Promise<void> => {
+    const url = inviteUrl(code, location);
+    if (prefersTouch() && navigator.share) {
+      try {
+        await navigator.share({ title: 'erock', text: `Bora jogar erock? A sala é ${code}:`, url });
+        return;
+      } catch (error) {
+        if (error instanceof DOMException && error.name === 'AbortError') return; // Desistiu de mandar.
+      }
+    }
     try {
-      await navigator.clipboard.writeText(code);
-      app.toast('Código copiado. Mande para os amigos!', 'good');
+      await navigator.clipboard.writeText(url);
+      app.toast('Link da sala copiado. Mande para os amigos!', 'good');
     } catch {
-      app.toast(`Não deu para copiar. O código é ${code}.`);
+      app.toast(`Não deu para copiar. Passe o código: ${code}`);
     }
   };
 
   const seatRow = (s: SeatInfo, mine: ReadonlySet<string>, host: boolean, room: RoomInfo): HTMLElement => {
     const isHostSeat = s.client !== null && s.client === room.host && room.seats.find((x) => x.client === s.client) === s;
-    const note = s.bot ? 'Bot' : isHostSeat ? 'Anfitrião' : mine.has(s.id) ? 'Você' : s.ready ? 'Pronto' : 'Se arrumando';
+    const note = s.away ? 'Fora do app, já volta' : s.bot ? 'Bot' : isHostSeat ? 'Anfitrião' : mine.has(s.id) ? 'Você' : s.ready ? 'Pronto' : 'Se arrumando';
     const removable = host && !isHostSeat;
-    const done = s.ready || isHostSeat;
+    const done = !s.away && (s.ready || isHostSeat);
     return h(
-      'li', { class: 'seat', style: { '--seat': seatColor(s.color) } },
+      'li', { class: `seat ${s.away ? 'is-away' : ''}`, style: { '--seat': seatColor(s.color) } },
       app.portraits.of(s.loadout),
       h('div', null, h('b', null, s.name), h('small', null, note)),
       h(

@@ -29,6 +29,9 @@ export function angleDelta(from: number, to: number): number {
  */
 export const round2 = (v: number): number => Math.round(v * 100) / 100 || 0;
 
+/** Três casas, para cronômetros: preserva em que passo da simulação cada um termina. */
+export const round3 = (v: number): number => Math.round(v * 1000) / 1000 || 0;
+
 export interface Vec {
   x: number;
   y: number;

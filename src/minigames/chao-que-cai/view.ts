@@ -8,12 +8,12 @@ import { Sculpture } from '../../client/render/sculpt.ts';
 import type { SkyLook } from '../../client/render/sky.ts';
 import { paintTexture } from '../../client/render/textures.ts';
 import type { GameEvent } from '../../core/sim/types.ts';
-import type { ChaoLayout, ChaoState } from './logic.ts';
+import { tileMark, type ChaoLayout, type ChaoState, type TileMark } from './logic.ts';
 
 const THICKNESS = 0.6;
 
 interface TileMemory {
-  mark: string;
+  mark: TileMark;
   /** Há quanto tempo está assim (relógio da tela). */
   age: number;
 }
@@ -93,7 +93,7 @@ export class ChaoView extends ArenaView<ChaoState, ChaoLayout> {
   update(state: ChaoState, frame: ViewFrame): void {
     this.clouds.position.x = Math.sin(frame.clock * 0.05) * 6;
     this.tiles.forEach((tile, i) => {
-      const mark = state.tiles[i] ?? '.';
+      const mark = tileMark(state.tiles[i]);
       tile.age += frame.dt;
       if (mark !== tile.mark) {
         tile.mark = mark;

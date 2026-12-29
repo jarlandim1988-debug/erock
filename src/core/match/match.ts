@@ -46,6 +46,8 @@ export interface PlayerStats {
 
 /** O que a tela precisa saber da partida. Muda pouco: só é enviado quando muda. */
 export interface MatchHeader {
+  /** Única por partida: o prêmio é pago uma vez só, mesmo se a tela for reaberta. */
+  id: string;
   phase: MatchPhase;
   /** Segundos que faltavam para a fase acabar no momento do envio. */
   phaseLeft: number;
@@ -68,6 +70,7 @@ export interface MatchHeader {
 }
 
 export interface MatchOptions {
+  id: string;
   players: readonly { id: string; bot: boolean }[];
   minigames: readonly MinigameDef[];
   rounds: number;
@@ -87,6 +90,7 @@ export class Match {
   /** Sobe a cada mudança visível no cabeçalho; quem transmite compara com o último envio. */
   version = 0;
 
+  private readonly id: string;
   private readonly flow = new StateMachine<MatchPhase>('intro', MATCH_FLOW);
   private readonly rng: Rng;
   private readonly bots: BotDriver;
@@ -94,6 +98,8 @@ export class Match {
   private readonly ids: string[];
   private readonly humans: Set<string>;
   private readonly inputs = new Map<string, PlayerInput>();
+  /** Acabou de voltar: o contador de apertos recomeça no primeiro comando. */
+  private readonly returning = new Set<string>();
   private readonly skipVotes = new Set<string>();
   private readonly scores: Record<string, number> = {};
   private readonly stats: Record<string, PlayerStats> = {};
@@ -104,6 +110,7 @@ export class Match {
   private events: GameEvent[] = [];
 
   constructor(options: MatchOptions) {
+    this.id = options.id;
     this.rng = new Rng(options.seed);
     this.ids = options.players.map((p) => p.id);
     this.humans = new Set(options.players.filter((p) => !p.bot).map((p) => p.id));
@@ -128,6 +135,11 @@ export class Match {
     const before = this.inputs.get(id);
     if (!before) return;
     this.inputs.set(id, input);
+    if (this.returning.delete(id)) {
+      const player = this.round.world.find(id);
+      if (player) player.pressSeen = input.press;
+      return;
+    }
     if (input.press !== before.press && SKIPPABLE.includes(this.phase) && this.humans.has(id)) this.voteSkip(id);
   }
 
@@ -136,6 +148,17 @@ export class Match {
     if (!this.humans.delete(id)) return;
     this.skipVotes.delete(id);
     this.bots.add(id);
+    this.version++;
+  }
+
+  /** A pessoa voltou: o bot larga o controle e o boneco espera parado pelo primeiro comando. */
+  giveBack(id: string): void {
+    const player = this.round.world.find(id);
+    if (!player || this.humans.has(id)) return;
+    this.humans.add(id);
+    this.bots.remove(id);
+    this.inputs.set(id, { x: 0, y: 0, press: player.pressSeen });
+    this.returning.add(id);
     this.version++;
   }
 
@@ -155,6 +178,7 @@ export class Match {
 
   header(): MatchHeader {
     return {
+      id: this.id,
       phase: this.phase,
       phaseLeft: round2(Math.max(0, this.phaseLeft)),
       round: this.index + 1,

@@ -10,6 +10,11 @@ export interface PlayerInput {
    * "está apertado", para nenhum toque rápido se perder entre dois pacotes.
    */
   press: number;
+  /**
+   * Número de ordem do comando, em jogo pela rede. Volta no estado, e é assim
+   * que a tela sabe quais comandos dela o servidor já atendeu.
+   */
+  n?: number;
 }
 
 /** Chão num ponto. `null` no lugar de Surface significa vazio: quem pisar, cai. */

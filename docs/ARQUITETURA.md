@@ -9,9 +9,10 @@ Party game 3D de empurrão: 5 minigames curtos, até 8 pessoas, com amigos, desc
 | Escolha | Motivo |
 |---|---|
 | TypeScript estrito | A mesma linguagem no navegador e no servidor permite **compartilhar a simulação** em vez de escrevê-la duas vezes. |
-| Three.js para o 3D | Leve (o jogo inteiro tem ~215 KB comprimido), abre por link no celular e não impõe física própria. |
+| Three.js para o 3D | Leve (o jogo inteiro tem ~230 KB comprimido), abre por link no celular e não impõe física própria. |
 | Física própria (~320 linhas) | Precisa rodar igual sem tela, no servidor e nos testes. A de uma engine viria presa à renderização. |
 | WebSocket com servidor autoritativo | O cliente só envia direção e botão. Ninguém ganha adulterando o próprio jogo. |
+| Previsão com a mesma física | A tela não espera a viagem até o servidor: jogar a 150 ms de distância parece perto. |
 | Interface em HTML/CSS por cima do 3D | Texto nítido, acessível e responsivo, sem recriar botões dentro do WebGL. |
 | Node executa os `.ts` direto | O servidor não tem etapa de compilação. |
 
@@ -24,7 +25,7 @@ flowchart TB
     app["app/<br/>máquina de telas"]
     render["render/<br/>palco 3D, câmera, efeitos"]
     io["input/ e audio/"]
-    net["net/<br/>sessão, interpolação, transporte"]
+    net["net/<br/>sessão, previsão, reconexão"]
   end
   subgraph puro["Núcleo puro (sem DOM, sem Node)"]
     meta["src/meta<br/>economia, skins, loja,<br/>recompensas, configurações"]
@@ -80,6 +81,7 @@ stateDiagram-v2
   shop --> skins
   tutorial --> play
   play --> lobby
+  boot --> play: convite ou volta à sala
   play --> match: rápida contra bots
   lobby --> match
   match --> podium
@@ -89,7 +91,7 @@ stateDiagram-v2
   lobby --> home
 ```
 
-Skins, loja, recompensas e tutorial também voltam para `home`. **Opções não é um estado**: é uma sobreposição que abre por cima de qualquer tela, então o fluxo nunca se perde. Em sala local ela pausa a partida; online a partida segue, e a tela avisa.
+Quem cai e volta encontra a sala onde ela estiver, então `play`, `lobby`, `match` e `podium` também levam direto uma à outra. Skins, loja, recompensas e tutorial voltam para `home`. **Opções não é um estado**: é uma sobreposição que abre por cima de qualquer tela, então o fluxo nunca se perde. Em sala local ela pausa a partida; online a partida segue, e a tela avisa.
 
 ### Partida (`core/match/match.ts`)
 
@@ -114,13 +116,14 @@ sequenceDiagram
   participant I as InputManager
   participant S as RoomSession
   participant R as Room, Match, Round
-  participant B as SnapshotBuffer
+  participant B as Predictor (online) ou SnapshotBuffer (local)
   participant G as GameScene + ArenaView
   I->>S: direção (já girada pela câmera) + contador de apertos
-  S->>R: input (mesma aba ou WebSocket)
+  S->>R: input numerado (mesma aba ou WebSocket)
+  S->>B: o mesmo input, na hora
   R->>R: física e regras a 60 passos por segundo
-  R->>B: estado + acontecimentos (60/s local, 30/s online)
-  B->>G: estado interpolado, sempre andando para a frente
+  R->>B: estado + acontecimentos (60/s local, 20/s online)
+  B->>G: o mundo no instante em que o input vai valer
   G->>G: posiciona bonecos, cenário, partículas e som
 ```
 
@@ -157,13 +160,21 @@ class TapeteVoador extends Minigame<TapeteState, null> {
     return inside ? SOLID : null;
   }
   update(dt: number): void {
-    this.width = Math.max(0, this.width - dt * 0.6);
+    this.coast(dt);
   }
   state(): TapeteState {
     return { width: this.width };
   }
   layout(): null {
     return null;
+  }
+  /** O que segue acontecendo sozinho: a tela usa para prever o próximo instante. */
+  override coast(dt: number): void {
+    this.width = Math.max(0, this.width - dt * 0.6);
+  }
+  /** Refaz o tapete a partir do estado que chegou do servidor. */
+  override restore({ width }: TapeteState): void {
+    this.width = width;
   }
   think(me: Player, mind: BotMind): Intent {
     const want = wander(mind, me, this.arena, this.world.time);
@@ -215,18 +226,39 @@ export class TapeteView extends ArenaView<TapeteState, null> {
 
 **3. Registros:** some `tapeteVoador` à lista em `catalog.ts` e `'tapete-voador': (kit) => new TapeteView(kit)` em `views.ts`.
 
-Pronto: ele entra no sorteio, no tutorial, na vitrine da tela inicial e nos **testes de contrato** (`tests/minigames/contract.test.ts`), que conferem sozinhos se ele termina, se classifica todo mundo, se ninguém nasce no vazio e se o estado sobrevive à rede. Este exemplo foi executado e passa em todos.
+Pronto: ele entra no sorteio, no tutorial, na vitrine da tela inicial e nos **testes de contrato** (`tests/minigames/contract.test.ts`), que conferem sozinhos se ele termina, se classifica todo mundo, se ninguém nasce no vazio, se o estado sobrevive à rede e se a previsão acerta. Este exemplo foi executado e passa em todos.
 
-Ganchos opcionais, com padrão de "último em pé vence": `start`, `obstacles`, `onHit`, `onTouch`, `onFall`, `isOver`, `ranking`. Depois, rode `npm run balance` para ver quanto dura uma rodada com 2, 4 e 8 jogadores.
+`restore` e `coast` só são necessários se o chão ou os obstáculos mudam durante a rodada; se faltarem, o teste de contrato avisa. Ganchos opcionais, com padrão de "último em pé vence": `start`, `obstacles`, `onHit`, `onTouch`, `onFall`, `isOver`, `ranking`. Depois, rode `npm run balance` para ver quanto dura uma rodada com 2, 4 e 8 jogadores.
 
 ## Rede
 
 `RoomSession` é a única coisa que as telas conhecem. Ela fala com um `Transport`, e há dois: `local-transport` (a sala dentro da página) e `socket-transport` (WebSocket). Dos dois lados está a mesma classe `Room`, por isso jogar com bots e jogar online se comportam igual.
 
 - **Autoridade:** toda mensagem passa por `parseClientMessage`, que devolve só campos conhecidos com os tipos certos. A sala confere se o lugar pertence a quem mandou, e a física corta entrada maior que 1.
-- **Abuso:** mensagens limitadas a 2 KB e ~120 por segundo; passou disso, desconecta.
-- **Queda:** quem cai no meio da partida é substituído por um bot, e a partida continua.
-- **Salas:** privada por código (sem vogais, para nunca formar palavra), pública para desconhecidos (começa sozinha em 20 s e completa com bots) e local.
+- **Abuso:** mensagens limitadas a 2 KB e 180 por segundo; passou disso, desconecta.
+- **Salas:** privada por código ou link (`#sala=KBCD`), pública para desconhecidos (começa sozinha em 20 s e completa com bots) e local.
+- **Versão:** a conexão informa `PROTOCOL`. Página antiga guardada em cache recebe um pedido para recarregar, em vez de falhar aos poucos. Suba o número ao mudar o protocolo.
+
+### Previsão: por que longe parece perto
+
+O último estado recebido é sempre passado, e um comando enviado agora só vale no futuro. A 150 ms de distância, mostrar o que chega daria um quarto de segundo entre apertar e ver.
+
+O `Predictor` parte do estado recebido e **ensaia o trecho que falta com a mesma física do servidor**: aplica os comandos seus que o servidor ainda não atendeu, supõe que os outros seguem como estão e mostra o mundo no instante em que o seu comando vai valer. Como prevê todos, e não só você, o empurrão acontece quando os bonecos se tocam na tela.
+
+- **Quem decide é o servidor.** O ensaio não elimina, não pontua e não sorteia. Quando o previsto sai diferente, a diferença some aos poucos, sem salto.
+- **Efeitos tocam uma vez.** O previsto toca na hora; a confirmação do servidor é reconhecida e não repete.
+- **Cada minigame ajuda** com `restore` (refazer o cenário) e `coast` (seguir o que já se move). O estado leva as velocidades para isso.
+- **Limite:** prevê até 0,28 s. Sem notícias, a tela para em vez de inventar.
+
+Medido com 160 ms de ida e volta e 20 ms de variação: o seu boneco aparece, na mediana, a menos de 0,03 de onde o servidor o coloca (ele tem 1,1 de largura).
+
+### Cair e voltar
+
+O servidor separa **pessoa** de **conexão**. Quem cai, troca de app ou recarrega a página volta ao mesmo boneco com uma chave que só ela conhece; enquanto isso, um bot joga por ela. O lugar fica guardado por 3 minutos na partida e por 15 no lobby, porque quem cria a sala sai do app justamente para chamar os amigos. O `SocketTransport` percebe a queda (inclusive a conexão que morre em silêncio quando o celular muda de rede) e refaz tudo sozinho. Se todos saírem, a sala espera parada.
+
+### Hospedagem que dorme
+
+Planos grátis desligam o servidor sem uso. O `ServerWatch` o acorda assim que o jogo abre e, se a pessoa quiser entrar antes, espera com ela. Só faz isso quando há um endereço em `.env.production`; sem ele, o jogo segue no modo local sem fazer ninguém esperar.
 
 ## Economia e persistência
 
@@ -244,8 +276,7 @@ Dados salvos são lidos de forma defensiva: arquivo corrompido, antigo ou editad
 
 | Hoje | Próximo passo |
 |---|---|
-| Online, o próprio boneco aparece com um pequeno atraso (interpolação, sem predição) | Prever o movimento local com a mesma física e corrigir com o servidor |
-| Quem cai vira bot e não volta para a mesma partida | Token de reconexão com o lugar reservado por alguns segundos |
+| A previsão supõe que os outros mantêm a direção: numa virada brusca, eles deslizam por um instante | Aceitável até ~200 ms; acima disso, um servidor mais perto resolve melhor que código |
 | Economia salva no aparelho | `RemoteEconomy` + contas |
-| Um processo de servidor, limitado a 400 salas. Medido: 100 salas cheias usam ~13% de um núcleo na simulação, sem contar o envio pela rede | Medir com tráfego real e, se preciso, dividir salas entre processos |
-| Estados enviados em JSON completo (1,2 a 2,6 KB cada, 30 por segundo) | Formato binário ou só as diferenças |
+| Um processo de servidor, sem salas divididas entre máquinas. Medido: uma sala com 4 pessoas usa ~6% de um núcleo e ~14 MB por hora por pessoa | Medir com tráfego real e, se preciso, dividir salas entre processos |
+| Reiniciar o servidor (uma publicação nova, por exemplo) encerra as partidas em andamento | Guardar as salas fora do processo |

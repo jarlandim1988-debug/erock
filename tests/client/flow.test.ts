@@ -19,8 +19,19 @@ describe('fluxo de telas', () => {
     for (const state of states) expect(reachable(state).has('home'), state).toBe(true);
   });
 
-  test('a partida começa no lobby ou, na partida rápida contra bots, direto da tela Jogar', () => {
-    expect(states.filter((s) => APP_FLOW[s].includes('match'))).toEqual(['play', 'lobby']);
+  test('quem volta para a sala cai onde ela estiver: lobby, partida ou pódio', () => {
+    const inRoom = ['lobby', 'match', 'podium'] as const;
+    for (const from of ['play', ...inRoom] as const) {
+      for (const to of inRoom) if (from !== to) expect(APP_FLOW[from], `de ${from} para ${to}`).toContain(to);
+    }
+  });
+
+  test('de fora da sala não se cai no meio de uma partida', () => {
+    for (const from of ['boot', 'home', 'skins', 'shop', 'rewards', 'tutorial'] as const) expect(APP_FLOW[from]).not.toContain('match');
+  });
+
+  test('um convite abre o jogo direto na tela Jogar', () => {
+    expect(APP_FLOW.boot).toContain('play');
   });
 
   test('a queda da conexão pode tirar a pessoa da sala em qualquer momento dela', () => {

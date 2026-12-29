@@ -23,8 +23,19 @@ export function localTransport(handlers: TransportHandlers): Transport {
   return {
     online: false,
     send(message) {
-      if (message.t === 'create' || message.t === 'quick' || message.t === 'join') room.join(ME, message.profile);
-      else room.handle(ME, message);
+      switch (message.t) {
+        case 'create':
+        case 'quick':
+        case 'join':
+          handlers.message({ t: 'welcome', client: ME, token: '' });
+          room.join(ME, message.profile);
+          break;
+        case 'ping':
+        case 'resume':
+          break; // Não há conexão para medir nem retomar.
+        default:
+          room.handle(ME, message);
+      }
     },
     tick(dt) {
       pending += dt;

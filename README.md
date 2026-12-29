@@ -12,7 +12,7 @@ Party game 3D de empurrão no navegador: cinco minigames caóticos para até 8 p
 
 ## Rodar
 
-Precisa do Node 22.18 ou mais novo.
+Precisa do Node 22.18 a 24.
 
 ```bash
 npm install
@@ -31,13 +31,34 @@ Abra http://localhost:5173. O servidor de salas online sobe junto, na mesma port
 
 ## Colocar no ar
 
-Qualquer hospedagem que rode Node e aceite WebSocket serve. Instale com `npm ci`, compile com `npm run build` e inicie com `npm start`. Se o jogo e o servidor ficarem em endereços diferentes, compile com `VITE_SERVER_URL=wss://seu-servidor/ws`.
+São duas partes, e elas podem morar em lugares diferentes:
 
-Sem servidor (por exemplo, em hospedagem só de arquivos), o jogo funciona no modo local: contra bots ou a dois no mesmo teclado.
+| Parte | O que faz | Onde está |
+|---|---|---|
+| O jogo | Arquivos que o navegador abre. Sozinho já dá para jogar contra bots ou a dois no teclado | GitHub Pages: https://jarlandim1988-debug.github.io/erock/ |
+| O servidor | Junta as pessoas nas salas online | Render (plano grátis) |
 
-### Link público no GitHub Pages
+### O servidor das salas, na Render
 
-O fluxo `.github/workflows/pages.yml` publica o jogo em https://jarlandim1988-debug.github.io/erock/ a cada mudança na `main`. Ele precisa de um ajuste único: em **Settings > Pages**, escolha **GitHub Actions** em **Source**. O Pages só entrega arquivos, então lá vale o modo local; as salas online precisam de um servidor.
+1. Abra o [link de criação](https://render.com/deploy?repo=https://github.com/jarlandim1988-debug/erock) e entre com a sua conta do GitHub. A Render lê o `render.yaml` daqui e já preenche tudo.
+2. Confirme a criação e espere aparecer **Live** (alguns minutos).
+3. Copie o endereço que ela mostra, algo como `https://erock.onrender.com`.
+4. Cole esse endereço em [`.env.production`](.env.production), depois de `VITE_SERVER_URL=`, e envie para a `main`. O site se atualiza sozinho.
+
+O que esperar do plano grátis:
+
+- **Dorme sem uso.** Depois de 15 minutos sem ninguém, leva até 1 minuto para acordar. O jogo avisa e espera.
+- **5 GB de tráfego por mês**, o que dá mais de 50 horas de partida com 4 amigos.
+- **Fica nos Estados Unidos** (a Render não tem servidor no Brasil). O jogo prevê o movimento para esconder a distância.
+- Se a Render pedir cartão, confira se o plano escolhido é **Free**.
+
+### Em outra hospedagem
+
+Qualquer uma que rode Node 22.18 a 24 e aceite WebSocket serve: `npm ci --include=dev`, `npm run build` e `npm start` (usa a porta de `PORT`). Esse processo entrega o jogo e as salas juntos; se for abrir por ele mesmo, deixe `VITE_SERVER_URL` vazio.
+
+### O jogo, no GitHub Pages
+
+O fluxo `.github/workflows/pages.yml` publica a cada mudança na `main`. Ele precisa de um ajuste único: em **Settings > Pages**, escolha **GitHub Actions** em **Source**.
 
 ## Controles
 

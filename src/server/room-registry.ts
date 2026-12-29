@@ -1,6 +1,6 @@
 import { randomInt } from 'node:crypto';
 import type { ServerMessage } from '../core/room/protocol.ts';
-import { Room, type RoomKind } from '../core/room/room.ts';
+import { NETWORK_SNAPSHOT_EVERY, Room, type RoomKind } from '../core/room/room.ts';
 import { TICK } from '../core/sim/tuning.ts';
 import { cleanLoadout, randomLoadout } from '../meta/catalog.ts';
 import { MINIGAMES } from '../minigames/catalog.ts';
@@ -51,7 +51,7 @@ export class RoomRegistry {
       send: this.send,
       cleanLoadout,
       randomLoadout,
-      snapshotEvery: 2,
+      snapshotEvery: NETWORK_SNAPSHOT_EVERY,
     });
     this.rooms.set(room.code, room);
     this.start();
@@ -89,6 +89,7 @@ export class RoomRegistry {
           // Uma sala com defeito não pode levar as outras junto.
           console.error(`Sala ${room.code} encerrada por erro`, error);
           this.rooms.delete(room.code);
+          room.close();
         }
       }
     }

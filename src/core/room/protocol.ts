@@ -2,6 +2,12 @@ import type { MatchHeader } from '../match/match.ts';
 import type { RoundSnapshot } from '../minigame/round.ts';
 import type { GameEvent } from '../sim/types.ts';
 
+/**
+ * Versão da conversa entre cliente e servidor. Suba a cada mudança que uma
+ * página antiga, guardada em cache no celular, não entenderia.
+ */
+export const PROTOCOL = 2;
+
 /** Itens cosméticos equipados. São ids do catálogo; a simulação nem olha para eles. */
 export interface Loadout {
   body: string;
@@ -22,8 +28,10 @@ export interface SeatInfo {
   color: number;
   bot: boolean;
   ready: boolean;
-  /** Conexão que controla este lugar; null para bots. */
+  /** Quem controla este lugar; null para bots. */
   client: string | null;
+  /** A pessoa caiu ou saiu do app: o lugar é dela, e um bot joga até a volta. */
+  away: boolean;
 }
 
 export type RoomKind = 'local' | 'private' | 'public';
@@ -32,7 +40,7 @@ export interface RoomInfo {
   code: string;
   kind: RoomKind;
   stage: 'lobby' | 'match';
-  /** Conexão do anfitrião; null em sala pública. */
+  /** Quem é o anfitrião; null em sala pública. */
   host: string | null;
   rounds: number;
   seats: SeatInfo[];
@@ -48,9 +56,11 @@ export type RoomErrorCode =
   | 'not-host'
   | 'not-ready'
   | 'need-players'
-  | 'bad-message';
+  | 'bad-message'
+  /** O lugar que se tentou retomar não existe mais. */
+  | 'gone';
 
-/** Pedidos que uma conexão faz dentro de uma sala. */
+/** Pedidos que uma pessoa faz dentro de uma sala. */
 export type RoomCommand =
   | { t: 'profile'; profile: Profile }
   | { t: 'ready'; ready: boolean }
@@ -61,7 +71,9 @@ export type RoomCommand =
   | { t: 'start' }
   | { t: 'lobby' }
   | { t: 'pause'; on: boolean }
-  | { t: 'input'; seat: string; x: number; y: number; press: number }
+  | { t: 'input'; seat: string; x: number; y: number; press: number; n: number }
+  /** Trocou de app (`on`) ou voltou, com a conexão ainda viva. */
+  | { t: 'away'; on: boolean }
   | { t: 'leave' };
 
 /** Pedidos feitos antes de estar numa sala. */
@@ -70,19 +82,37 @@ export type EntryCommand =
   | { t: 'join'; code: string; profile: Profile }
   | { t: 'quick'; profile: Profile };
 
-export type ClientMessage = RoomCommand | EntryCommand;
+/** Pedidos sobre a própria conexão, dentro ou fora de uma sala. */
+export type LinkCommand =
+  /** Volta ao lugar guardado depois de perder a conexão. */
+  | { t: 'resume'; token: string }
+  /** Mede o atraso e prova que a conexão está viva. `at` volta igual. */
+  | { t: 'ping'; at: number };
+
+export type ClientMessage = RoomCommand | EntryCommand | LinkCommand;
 
 export type ServerMessage =
-  | { t: 'welcome'; client: string }
+  /** Quem você é nesta sala. `token` é segredo seu: com ele se volta ao lugar. */
+  | { t: 'welcome'; client: string; token: string }
   | { t: 'room'; room: RoomInfo }
   | { t: 'match'; match: MatchHeader | null }
   /** `at` é o relógio da sala, em segundos: base para interpolar. */
   | { t: 'snap'; at: number; snap: RoundSnapshot; events: GameEvent[] }
   | { t: 'error'; code: RoomErrorCode }
+  | { t: 'pong'; at: number }
   /** A sala acabou para você. */
-  | { t: 'closed'; reason: 'removed' | 'lost' };
+  | { t: 'closed'; reason: CloseReason };
+
+/**
+ * removed  = o anfitrião tirou você
+ * lost     = a conexão caiu e não deu para voltar
+ * moved    = a sala foi aberta em outra aba
+ * outdated = a página é de uma versão antiga do jogo
+ */
+export type CloseReason = 'removed' | 'lost' | 'moved' | 'outdated';
 
 export const NAME_LIMIT = 14;
+const TOKEN_LIMIT = 64;
 
 /** Nome seguro para exibir: sem caracteres de controle, sem espaço sobrando, nunca vazio. */
 export function cleanName(raw: string): string {
@@ -116,16 +146,23 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
     case 'ready':
       return typeof raw.ready === 'boolean' ? { t: 'ready', ready: raw.ready } : null;
     case 'pause':
-      return typeof raw.on === 'boolean' ? { t: 'pause', on: raw.on } : null;
+    case 'away':
+      return typeof raw.on === 'boolean' ? { t: raw.t, on: raw.on } : null;
+    case 'resume': {
+      const { token } = raw;
+      return typeof token === 'string' && token.length <= TOKEN_LIMIT ? { t: 'resume', token } : null;
+    }
+    case 'ping':
+      return isFiniteNumber(raw.at) ? { t: 'ping', at: raw.at } : null;
     case 'config':
       return isFiniteNumber(raw.rounds) ? { t: 'config', rounds: raw.rounds } : null;
     case 'remove':
       return typeof raw.seat === 'string' ? { t: 'remove', seat: raw.seat } : null;
     case 'input': {
-      const { seat, x, y, press } = raw;
+      const { seat, x, y, press, n } = raw;
       if (typeof seat !== 'string' || !isFiniteNumber(x) || !isFiniteNumber(y)) return null;
-      if (!isFiniteNumber(press) || press < 0) return null;
-      return { t: 'input', seat, x, y, press };
+      if (!isFiniteNumber(press) || press < 0 || !isFiniteNumber(n)) return null;
+      return { t: 'input', seat, x, y, press, n };
     }
     case 'addBot':
     case 'start':

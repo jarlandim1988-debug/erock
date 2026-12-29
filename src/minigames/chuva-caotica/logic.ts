@@ -1,5 +1,5 @@
 import { feelsLikeShoving, findShove, steer, wander, wobble, type Danger } from '../../core/bots/steering.ts';
-import { TAU, clamp, clamp01, lerp, normalize, round2, type Vec } from '../../core/lib/math.ts';
+import { TAU, clamp, clamp01, lerp, normalize, round2, round3, type Vec } from '../../core/lib/math.ts';
 import { Minigame, type Arena, type BotMind, type Intent, type MinigameDef } from '../../core/minigame/minigame.ts';
 import { knock } from '../../core/sim/physics.ts';
 import { SOLID, type Surface } from '../../core/sim/types.ts';
@@ -23,8 +23,9 @@ export interface ChuvaState {
     r: number;
     /** Avanço do aviso: 0 = sombra acabou de surgir, 1 = impacto. */
     warn: number;
-    /** Direção da melancia, em radianos. */
+    /** Direção (em radianos) e velocidade da melancia. */
     heading: number;
+    speed: number;
     rolling: boolean;
   }[];
   goo: { id: number; x: number; y: number; r: number }[];
@@ -49,6 +50,17 @@ interface Hazard {
   speed: number;
 }
 
+interface Goo {
+  id: number;
+  x: number;
+  y: number;
+  r: number;
+  left: number;
+}
+
+/** O visgo encolhe no último meio segundo; o que se vê é o que prende o pé. */
+const gooRadius = (g: Goo): number => g.r * clamp01(g.left * 2);
+
 const KIND: Record<HazardKind, { r: number; warn: number }> = {
   coco: { r: 0.95, warn: 1.05 },
   jaca: { r: 1.9, warn: 1.55 },
@@ -67,7 +79,7 @@ const STORM_AT = 36;
 class ChuvaCaotica extends Minigame<ChuvaState, ChuvaLayout> {
   readonly arena: Arena = { width: 20, height: 12, walls: false };
   private hazards: Hazard[] = [];
-  private goo: { id: number; x: number; y: number; r: number; left: number }[] = [];
+  private goo: Goo[] = [];
   private readonly lives = new Map<string, number>();
   private readonly mercyUntil = new Map<string, number>();
   private nextDropAt = 0.3;
@@ -92,7 +104,7 @@ class ChuvaCaotica extends Minigame<ChuvaState, ChuvaLayout> {
 
   surfaceAt(x: number, y: number): Surface | null {
     if (x < 0 || y < 0 || x > this.arena.width || y > this.arena.height) return null;
-    return this.goo.some((g) => Math.hypot(x - g.x, y - g.y) < g.r) ? GOO : SOLID;
+    return this.goo.some((g) => Math.hypot(x - g.x, y - g.y) < gooRadius(g)) ? GOO : SOLID;
   }
 
   update(dt: number): void {
@@ -105,8 +117,25 @@ class ChuvaCaotica extends Minigame<ChuvaState, ChuvaLayout> {
       this.nextDropAt += this.storm ? 0.13 : lerp(0.95, 0.24, clamp01(now / STORM_AT));
       this.drop(now);
     }
-    this.goo = this.goo.filter((g) => (g.left -= dt) > 0);
-    this.hazards = this.hazards.filter((h) => this.advance(h, dt));
+    for (const h of this.move(dt)) this.splash(h);
+    for (const h of this.hazards) if (this.isRolling(h)) this.runOver(h);
+  }
+
+  /** As frutas já no ar caem e as melancias rolam. Quem elas acertam, só o servidor diz. */
+  override coast(dt: number): void {
+    this.move(dt);
+  }
+
+  override restore(state: ChuvaState): void {
+    this.hazards = state.hazards.map(({ id, kind, x, y, r, warn, heading, speed }) => {
+      const warnFor = KIND[kind].warn;
+      // A melancia só rola em quatro direções: arredondar desfaz o corte de casas do ângulo.
+      const dir = { x: Math.round(Math.cos(heading)) || 0, y: Math.round(Math.sin(heading)) || 0 };
+      return { id, kind, x, y, r, warnFor, age: warn * warnFor, dir, speed };
+    });
+    this.goo = state.goo.map((g) => ({ ...g, left: Infinity }));
+    this.lives.clear();
+    for (const [id, n] of Object.entries(state.lives)) this.lives.set(id, Number(n));
   }
 
   state(): ChuvaState {
@@ -122,12 +151,13 @@ class ChuvaCaotica extends Minigame<ChuvaState, ChuvaLayout> {
           y: round2(h.y),
           z: round2(falling),
           r: h.r,
-          warn: round2(warn),
-          heading: round2(Math.atan2(h.dir.y, h.dir.x)),
-          rolling: h.kind === 'melancia' && warn >= 1,
+          warn: round3(warn),
+          heading: round3(Math.atan2(h.dir.y, h.dir.x)),
+          speed: round2(h.speed),
+          rolling: this.isRolling(h),
         };
       }),
-      goo: this.goo.map((g) => ({ id: g.id, x: round2(g.x), y: round2(g.y), r: round2(g.r * clamp01(g.left * 2)) })),
+      goo: this.goo.map((g) => ({ id: g.id, x: round2(g.x), y: round2(g.y), r: round2(gooRadius(g)) })),
       lives: Object.fromEntries([...this.lives].map(([id, n]) => [id, String(n)])),
     };
   }
@@ -177,23 +207,37 @@ class ChuvaCaotica extends Minigame<ChuvaState, ChuvaLayout> {
     h.speed = rng.range(7.5, 10.5);
   }
 
-  /** Devolve false quando o perigo terminou. */
-  private advance(h: Hazard, dt: number): boolean {
-    h.age += dt;
-    if (h.age < h.warnFor) return true;
-    if (h.kind === 'melancia') return this.rollOver(h, dt);
-    this.splash(h);
-    return false;
+  private isRolling(h: Hazard): boolean {
+    return h.kind === 'melancia' && h.age >= h.warnFor;
   }
 
-  private rollOver(h: Hazard, dt: number): boolean {
-    h.x += h.dir.x * h.speed * dt;
-    h.y += h.dir.y * h.speed * dt;
+  /** Avança frutas e visgo. Devolve as que se espatifaram agora. */
+  private move(dt: number): Hazard[] {
+    this.goo = this.goo.filter((g) => (g.left -= dt) > 0);
+    const { width, height } = this.arena;
+    const landed: Hazard[] = [];
+    this.hazards = this.hazards.filter((h) => {
+      h.age += dt;
+      if (h.age < h.warnFor) return true;
+      if (h.kind !== 'melancia') {
+        landed.push(h);
+        return false;
+      }
+      h.x += h.dir.x * h.speed * dt;
+      h.y += h.dir.y * h.speed * dt;
+      return h.x > -3 && h.x < width + 3 && h.y > -3 && h.y < height + 3;
+    });
+    for (const h of landed) {
+      this.world.emit({ k: 'fx', name: h.kind, x: h.x, y: h.y });
+      if (h.kind === 'jaca') this.goo.push({ id: h.id, x: h.x, y: h.y, r: 1.75, left: 5 });
+    }
+    return landed;
+  }
+
+  private runOver(h: Hazard): void {
     for (const p of this.world.active()) {
       if (p.z < 1.2 && Math.hypot(p.x - h.x, p.y - h.y) < h.r + 0.45) this.hurt(p, this.sideways(h, p), 12);
     }
-    const { width, height } = this.arena;
-    return h.x > -3 && h.x < width + 3 && h.y > -3 && h.y < height + 3;
   }
 
   /** Atropelado voa para a frente e para o lado em que já estava. */
@@ -204,7 +248,6 @@ class ChuvaCaotica extends Minigame<ChuvaState, ChuvaLayout> {
 
   private splash(h: Hazard): void {
     const big = h.kind === 'jaca';
-    this.world.emit({ k: 'fx', name: big ? 'jaca' : 'coco', x: h.x, y: h.y });
     for (const p of this.world.active()) {
       if (p.z > 1.5) continue;
       const dist = Math.hypot(p.x - h.x, p.y - h.y);
@@ -213,7 +256,6 @@ class ChuvaCaotica extends Minigame<ChuvaState, ChuvaLayout> {
       // A onda de choque da jaca só empurra, mas perto da borda isso basta.
       else if (big && dist < h.r + 1.8) knock(this.world, p, away, 7.5, { stun: 0.35 });
     }
-    if (big) this.goo.push({ id: h.id, x: h.x, y: h.y, r: 1.75, left: 5 });
   }
 
   private hurt(p: Player, away: Vec, power: number): void {

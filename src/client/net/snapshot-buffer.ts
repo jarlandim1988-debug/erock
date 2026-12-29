@@ -18,7 +18,8 @@ export interface Frame {
 const JUMP = 0.5;
 
 /**
- * Transforma estados que chegam aos trancos em movimento liso.
+ * Transforma estados que chegam aos trancos em movimento liso. É o que a sala
+ * local usa; online, quem cuida disso é o Predictor.
  *
  * Mostra o mundo `delay` segundos atrás do último estado recebido, para quase
  * sempre haver um estado antes e um depois do instante exibido. O cursor nunca
@@ -46,11 +47,8 @@ export class SnapshotBuffer {
     this.playhead = null;
   }
 
-  /**
-   * Avança `dt` e devolve o que exibir. Os jogadores em `ahead` (os desta tela)
-   * aparecem mais perto do presente, para o controle parecer imediato.
-   */
-  advance(dt: number, ahead: readonly string[] = []): Frame {
+  /** Avança `dt` e devolve o que exibir. */
+  advance(dt: number): Frame {
     const newest = this.entries.at(-1);
     if (!newest) return { snap: null, events: [] };
 
@@ -60,11 +58,7 @@ export class SnapshotBuffer {
     const events = this.pending.filter((p) => p.at <= playhead).flatMap((p) => p.events);
     if (events.length > 0) this.pending = this.pending.filter((p) => p.at > playhead);
 
-    const snap = this.sample(playhead);
-    if (ahead.length === 0) return { snap, events };
-    const sooner = this.sample(Math.min(newest.at, playhead + this.delay * 0.8));
-    const players = snap.players.map((p, i) => (ahead.includes(p.id) ? (sooner.players[i] ?? p) : p));
-    return { snap: { ...snap, players }, events };
+    return { snap: this.sample(playhead), events };
   }
 
   private movePlayhead(dt: number, newest: number): number {

@@ -18,13 +18,15 @@ export type AppState =
   | 'tutorial';
 
 export const APP_FLOW: Transitions<AppState> = {
-  boot: ['home', 'tutorial'],
+  // Direto a Jogar: abriu por um convite, ou recarregou a página no meio de uma sala.
+  boot: ['home', 'play'],
   home: ['play', 'skins', 'shop', 'rewards', 'tutorial'],
   // Direto à partida: a rápida contra bots já nasce valendo, sem lobby.
-  play: ['home', 'lobby', 'match'],
-  lobby: ['match', 'home'],
+  play: ['home', 'lobby', 'match', 'podium'],
+  // Quem caiu e voltou encontra a sala onde ela estiver: de qualquer uma para qualquer outra.
+  lobby: ['match', 'podium', 'home'],
   match: ['podium', 'lobby', 'home'],
-  podium: ['lobby', 'home'],
+  podium: ['lobby', 'match', 'home'],
   skins: ['home', 'shop', 'rewards'],
   shop: ['home', 'skins', 'rewards'],
   rewards: ['home', 'skins', 'play'],

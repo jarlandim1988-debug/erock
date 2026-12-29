@@ -15,6 +15,8 @@ export interface Profile {
   /** Itens ganhos que ainda não foram vistos: alimentam o selo "novo". */
   unseen: string[];
   tutorialDone: boolean;
+  /** Última partida paga. */
+  lastMatch: string;
   stats: {
     matches: number;
     wins: number;
@@ -46,6 +48,7 @@ export function newProfile(name: string): Profile {
     equipped: { ...DEFAULT_LOADOUT },
     unseen: [],
     tutorialDone: false,
+    lastMatch: '',
     stats: { matches: 0, wins: 0, podiums: 0, roundWins: 0, hits: 0, kos: 0, seconds: 0 },
     rewards: {
       login: { last: '', streak: 0 },
@@ -82,6 +85,7 @@ export function parseProfile(raw: string | null, fallbackName = 'Jogador'): Prof
     equipped: { body: wear('body'), hat: wear('hat'), trail: wear('trail') },
     unseen: asStrings(data.unseen).filter((id) => owned.includes(id)),
     tutorialDone: asBoolean(data.tutorialDone, false),
+    lastMatch: asString(data.lastMatch, ''),
     stats: {
       matches: asCount(stats.matches),
       wins: asCount(stats.wins),
