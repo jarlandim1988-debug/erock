@@ -36,9 +36,11 @@ São duas partes, e elas podem morar em lugares diferentes:
 | Parte | O que faz | Onde está |
 |---|---|---|
 | O jogo | Arquivos que o navegador abre. Sozinho já dá para jogar contra bots ou a dois no teclado | GitHub Pages: https://jarlandim1988-debug.github.io/erock/ |
-| O servidor | Junta as pessoas nas salas online | Render (plano grátis) |
+| O servidor | Junta as pessoas nas salas online | Render, no plano grátis: https://erock.onrender.com |
 
 ### O servidor das salas, na Render
+
+Já está criado e se atualiza sozinho a cada mudança na `main`. Para criar outro (numa cópia do projeto, por exemplo):
 
 1. Abra o [link de criação](https://render.com/deploy?repo=https://github.com/jarlandim1988-debug/erock) e entre com a sua conta do GitHub. A Render lê o `render.yaml` daqui e já preenche tudo.
 2. Confirme a criação e espere aparecer **Live** (alguns minutos).
