@@ -20,7 +20,8 @@ export type AppState =
 export const APP_FLOW: Transitions<AppState> = {
   boot: ['home', 'tutorial'],
   home: ['play', 'skins', 'shop', 'rewards', 'tutorial'],
-  play: ['home', 'lobby'],
+  // Direto à partida: a rápida contra bots já nasce valendo, sem lobby.
+  play: ['home', 'lobby', 'match'],
   lobby: ['match', 'home'],
   match: ['podium', 'lobby', 'home'],
   podium: ['lobby', 'home'],

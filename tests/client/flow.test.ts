@@ -19,8 +19,8 @@ describe('fluxo de telas', () => {
     for (const state of states) expect(reachable(state).has('home'), state).toBe(true);
   });
 
-  test('só se chega à partida passando pelo lobby', () => {
-    expect(states.filter((s) => APP_FLOW[s].includes('match'))).toEqual(['lobby']);
+  test('a partida começa no lobby ou, na partida rápida contra bots, direto da tela Jogar', () => {
+    expect(states.filter((s) => APP_FLOW[s].includes('match'))).toEqual(['play', 'lobby']);
   });
 
   test('a queda da conexão pode tirar a pessoa da sala em qualquer momento dela', () => {

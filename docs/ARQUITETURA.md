@@ -80,6 +80,7 @@ stateDiagram-v2
   shop --> skins
   tutorial --> play
   play --> lobby
+  play --> match: rápida contra bots
   lobby --> match
   match --> podium
   podium --> lobby: revanche

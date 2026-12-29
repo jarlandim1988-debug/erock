@@ -175,6 +175,8 @@ export class App {
   private applyPending(state: AppState): void {
     this.pending = null;
     if (this.flow.can(state)) this.flow.go(state);
+    // Nunca em silêncio: um pedido ignorado aparece para a pessoa como tela travada.
+    else console.error(`A sala pediu "${state}", mas não se vai para lá a partir de "${this.flow.current}"`);
   }
 
   private mount(state: AppState): void {
