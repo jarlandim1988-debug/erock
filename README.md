@@ -40,7 +40,9 @@ São duas partes, e elas podem morar em lugares diferentes:
 
 ### O servidor das salas, na Render
 
-Já está criado e se atualiza sozinho a cada mudança na `main`. Para criar outro (numa cópia do projeto, por exemplo):
+Já está criado. Ele só se atualiza sozinho a cada mudança na `main` se o GitHub estiver conectado dentro da Render. Sem isso, depois de mudar algo em `src/server` ou `src/core`, abra o serviço na Render e use **Manual Deploy > Deploy latest commit**; senão o site e o servidor ficam em versões diferentes.
+
+Para criar outro (numa cópia do projeto, por exemplo):
 
 1. Abra o [link de criação](https://render.com/deploy?repo=https://github.com/jarlandim1988-debug/erock) e entre com a sua conta do GitHub. A Render lê o `render.yaml` daqui e já preenche tudo.
 2. Confirme a criação e espere aparecer **Live** (alguns minutos).
