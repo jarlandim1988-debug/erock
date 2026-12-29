@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": ["vite/client"],
+    "tsBuildInfoFile": "./node_modules/.cache/client.tsbuildinfo"
+  },
+  "include": ["src/client", "src/minigames/*/view.ts", "src/minigames/views.ts"]
+}
