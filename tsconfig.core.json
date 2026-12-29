@@ -1,0 +1,11 @@
+{
+  // Núcleo puro: sem DOM e sem Node. Se alguém usar `window`, `document` ou `setTimeout`
+  // em core/, meta/ ou na lógica de um minigame, o typecheck quebra aqui.
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023"],
+    "types": [],
+    "tsBuildInfoFile": "./node_modules/.cache/core.tsbuildinfo"
+  },
+  "include": ["src/core", "src/meta", "src/minigames/*/logic.ts", "src/minigames/catalog.ts"]
+}
