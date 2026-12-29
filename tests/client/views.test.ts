@@ -1,10 +1,12 @@
 import { expect, test } from 'vitest';
 import { MINIGAMES } from '../../src/minigames/catalog.ts';
+import { treino } from '../../src/minigames/treino/logic.ts';
 import { VIEWS } from '../../src/minigames/views.ts';
 import { floorCells } from '../../src/minigames/pista-insana/view.ts';
 
 test('todo minigame do catálogo tem uma view registrada, e não sobra view órfã', () => {
-  expect(Object.keys(VIEWS).sort()).toEqual(MINIGAMES.map((m) => m.id).sort());
+  // O treino do tutorial tem view, mas não entra no sorteio.
+  expect(Object.keys(VIEWS).sort()).toEqual([...MINIGAMES, treino].map((m) => m.id).sort());
 });
 
 test('o piso desenhado da corrida cobre exatamente o que não é buraco', () => {

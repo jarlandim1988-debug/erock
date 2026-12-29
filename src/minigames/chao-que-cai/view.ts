@@ -149,7 +149,10 @@ export class ChaoView extends ArenaView<ChaoState, ChaoLayout> {
   }
 
   override onEvent(event: GameEvent): void {
-    if (event.k === 'fx' && event.name === 'tile') this.fx.shards(event.x, event.y, -0.3, ['#f3ead6', '#1f5fc4', '#f2385a'], 4);
+    if (event.k === 'fx' && event.name === 'tile') {
+      this.fx.shards(event.x, event.y, -0.3, ['#f3ead6', '#1f5fc4', '#f2385a'], 4);
+      this.sound('tile', 0.6);
+    }
     if (event.k === 'fall') this.fx.dust(event.x, event.y, 6, '#ffffff', 3);
   }
 

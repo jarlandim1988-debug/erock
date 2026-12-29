@@ -12,10 +12,20 @@ const tileAt = (round: Round, x: number, y: number): string => {
   return stateOf(round).tiles[Math.floor(y / size) * cols + Math.floor(x / size)] as string;
 };
 
+/** Passa do respiro inicial, em que nada racha. */
+const settle = (round: Round) => advance(round, 1);
+
 describe('Chão que Cai', () => {
+  test('no primeiro instante nada racha: dá tempo de reagir ao VALENDO', () => {
+    const round = new Round(chaoQueCai, ids(4), 1);
+    advance(round, 0.8);
+    expect(stateOf(round).tiles).not.toMatch(/[x.]/);
+  });
+
   test('pisar racha o ladrilho na hora e ele some logo depois', () => {
     const round = new Round(chaoQueCai, ids(4), 1);
     const { x, y } = player(round, 'p1');
+    settle(round);
     expect(tileAt(round, x, y)).toBe('#');
     advance(round, 0.1);
     expect(tileAt(round, x, y)).toBe('x');
@@ -26,6 +36,7 @@ describe('Chão que Cai', () => {
   test('quem fica parado cai; quem continua andando segue vivo', () => {
     const round = new Round(chaoQueCai, ids(3), 1);
     const runner = player(round, 'p1');
+    settle(round);
     let t = 0;
     advance(round, 2.2, () => {
       t += 1 / 60;
@@ -41,6 +52,7 @@ describe('Chão que Cai', () => {
     const { size } = layoutOf(round);
     const camper = player(round, 'p1');
     Object.assign(camper, { x: size * 4, y: size * 2 });
+    settle(round);
     advance(round, 3);
     expect(camper.status).not.toBe('active');
   });
@@ -49,6 +61,7 @@ describe('Chão que Cai', () => {
     const round = new Round(chaoQueCai, ids(4), 1);
     const { x, y } = player(round, 'p1');
     // Todos fora do caminho: só interessa o ladrilho.
+    settle(round);
     advance(round, 1.2);
     expect(tileAt(round, x, y)).toBe('.');
     for (const p of round.world.players) Object.assign(p, { status: 'active', z: 50, vz: 0 });

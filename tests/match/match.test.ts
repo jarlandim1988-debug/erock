@@ -69,6 +69,16 @@ describe('Match', () => {
     expect(match.header().scores).toEqual({ a: 30, b: 21 });
   });
 
+  test('na comemoração já se sabe quem venceu a rodada', () => {
+    const match = makeMatch(1);
+    match.setInput('b', { x: 1, y: 0, press: 0 });
+    until(match, () => match.phase === 'finish');
+    expect(match.header().last).toEqual([
+      { id: 'a', place: 1, points: 10 },
+      { id: 'b', place: 2, points: 7 },
+    ]);
+  });
+
   test('partida de uma rodada só não dobra', () => {
     const match = makeMatch(1);
     match.setInput('b', { x: 1, y: 0, press: 0 });

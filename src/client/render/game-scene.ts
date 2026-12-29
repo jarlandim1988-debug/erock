@@ -4,6 +4,7 @@ import type { PlayerSnap, RoundSnapshot } from '../../core/minigame/round.ts';
 import type { Loadout } from '../../core/room/protocol.ts';
 import type { GameEvent } from '../../core/sim/types.ts';
 import { viewFor } from '../../minigames/views.ts';
+import type { SfxName } from '../audio/sfx.ts';
 import { LABEL_HEIGHT, disposeTree, type ArenaView } from './arena-view.ts';
 import { Effects } from './effects.ts';
 import type { CameraShot, Viewport } from './framing.ts';
@@ -40,7 +41,10 @@ export interface GameSceneOptions {
   quality: QualityLevel;
   /** Menos informação na tela (vitrine da tela inicial, prévias). */
   bare?: boolean;
+  /** Parte da arena que precisa caber: abaixo de 1 a câmera chega mais perto e corta as beiradas. */
+  crop?: number;
   onShake?: (strength: number) => void;
+  onSound?: (name: SfxName, volume?: number) => void;
 }
 
 /** Abaixo disto um personagem fica pequeno demais: a câmera passa a seguir o jogador. */
@@ -53,10 +57,11 @@ const MIN_PIXELS_PER_UNIT = 25;
 export class GameScene implements StageScene {
   readonly scene = new Scene();
   readonly fx: Effects;
-  private readonly view: ArenaView;
+  readonly view: ArenaView;
   private readonly sky: Sky;
   private readonly actors = new Map<string, Actor>();
   private readonly options: GameSceneOptions;
+  private readonly sound: (name: SfxName, volume?: number) => void;
   private snap: RoundSnapshot | null = null;
   private winners: ReadonlySet<string> = new Set();
   private clock = 0;
@@ -64,7 +69,8 @@ export class GameScene implements StageScene {
   constructor(options: GameSceneOptions) {
     this.options = options;
     this.fx = new Effects(options.quality.particles);
-    this.view = viewFor(options.minigame)({ fx: this.fx }, options.layout);
+    this.sound = options.onSound ?? (() => {});
+    this.view = viewFor(options.minigame)({ fx: this.fx, sound: this.sound }, options.layout);
     this.sky = new Sky(this.scene, this.view.look, options.quality.shadow);
     this.scene.add(this.view.root, this.fx.root);
     for (const member of options.cast) this.addActor(member);
@@ -80,30 +86,44 @@ export class GameScene implements StageScene {
     this.winners = new Set(ids);
   }
 
-  /** Traduz um acontecimento da simulação em efeito. */
+  /** Traduz um acontecimento da simulação em efeito e som. */
   play(event: GameEvent): void {
-    const { fx } = this;
+    const { fx, sound } = this;
     const mine = 'id' in event && event.id !== undefined && this.options.mine.includes(event.id);
     switch (event.k) {
       case 'dash':
         fx.dust(event.x, event.y, 7);
+        sound('dash', mine ? 0.9 : 0.2);
         break;
       case 'hit': {
         const involved = mine || (event.by !== null && this.options.mine.includes(event.by));
         fx.impact(event.x, event.y, involved);
         this.shake(involved ? 0.5 : 0.12);
+        sound('hit', involved ? 1 : 0.35);
         break;
       }
       case 'bounce':
         fx.dust(event.x, event.y, 5, '#ffffff', 4);
+        sound('bounce', mine ? 0.9 : 0.25);
         if (mine) this.shake(0.3);
         break;
       case 'land':
         fx.dust(event.x, event.y, 5);
+        if (mine) sound('land', 0.7);
+        break;
+      case 'fall':
+        sound('fall', mine ? 0.9 : 0.35);
+        break;
+      case 'finish':
+        sound('finish', mine ? 1 : 0.5);
+        break;
+      case 'say':
+        sound('alert', 0.8);
         break;
       case 'boom':
         fx.boom(event.x, event.y, event.r);
         this.shake(0.9);
+        sound('boom');
         break;
       case 'respawn':
         fx.ring(event.x, event.y, 1.6, '#ffffff', 0.5);
@@ -120,7 +140,9 @@ export class GameScene implements StageScene {
 
   shot(viewport: Viewport): CameraShot {
     const focus = this.focus();
-    const wide = this.view.shot(focus);
+    const { crop = 1 } = this.options;
+    const ideal = this.view.shot(focus);
+    const wide = { ...ideal, width: ideal.width * crop, depth: ideal.depth * crop };
     // Tela estreita (celular em pé): em vez de encolher tudo, segue o jogador.
     const freeWidth = viewport.width - viewport.left - viewport.right;
     const minWidth = freeWidth / MIN_PIXELS_PER_UNIT;

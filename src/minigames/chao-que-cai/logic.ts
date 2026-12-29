@@ -26,6 +26,8 @@ interface Tile {
 }
 
 const SIZE = 1.7;
+/** Respiro depois do VALENDO em que nada racha. */
+const GRACE = 1.05;
 /** A partir daqui nenhum ladrilho volta e outros caem sozinhos. */
 const COLLAPSE_AT = 26;
 
@@ -72,7 +74,7 @@ class ChaoQueCai extends Minigame<ChaoState, ChaoLayout> {
     this.world.mods.knock = lerp(0.8, 1.35, clamp01(now / 35));
 
     const delay = lerp(0.62, 0.42, clamp01(now / 30));
-    for (const p of this.world.active()) if (p.footing) this.crackUnder(p, delay);
+    if (now > GRACE) for (const p of this.world.active()) if (p.footing) this.crackUnder(p, delay);
     this.tiles.forEach((tile, i) => this.advance(tile, i, dt, now));
 
     if (now < COLLAPSE_AT) this.maybeQuake(now);

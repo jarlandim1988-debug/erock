@@ -156,6 +156,7 @@ export class BombaView extends ArenaView<BombaState, BombaLayout> {
     if (bomb.nextPulse <= 0) {
       bomb.nextPulse = Math.PI * 2;
       this.fx.ring(holder.x, holder.y, 1.7, '#ff2a1a', 0.32);
+      this.sound('fuse', 0.5 + b.heat * 0.5);
     }
   }
 
@@ -179,7 +180,10 @@ export class BombaView extends ArenaView<BombaState, BombaLayout> {
         for (let i = 0; i < 4; i++) this.fx.steam(pot.x, pot.y, 1.7);
       }
     }
-    if (event.k === 'fx' && event.name === 'pass') this.fx.ring(event.x, event.y, 2, '#ffffff', 0.3);
+    if (event.k === 'fx' && event.name === 'pass') {
+      this.fx.ring(event.x, event.y, 2, '#ffffff', 0.3);
+      this.sound('pass');
+    }
   }
 
   // ----------------------------------------------------------------- cenário

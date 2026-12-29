@@ -85,7 +85,9 @@ export class AreaView extends ArenaView<AreaState, AreaLayout> {
   }
 
   override onEvent(event: GameEvent): void {
-    if (event.k === 'fall') this.fx.splash(event.x, event.y, WATER + 0.1);
+    if (event.k !== 'fall') return;
+    this.fx.splash(event.x, event.y, WATER + 0.1);
+    this.sound('splash', 0.9);
   }
 
   private buildDeck(): void {

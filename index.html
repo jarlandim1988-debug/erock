@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>erock</title>
+    <meta name="description" content="Party game 3D de empurrão: cinco minigames caóticos para até 8 pessoas, com amigos, desconhecidos ou bots." />
+    <meta name="theme-color" content="#ffb322" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 2c2 6 12 10 12 19a10 9 0 0 1-24 0C4 12 14 8 16 2Z' fill='%23ee8a2b' stroke='%232f0f38' stroke-width='2.500'/%3E%3Ccircle cx='12' cy='20' r='2' fill='%232f0f38'/%3E%3Ccircle cx='20' cy='20' r='2' fill='%232f0f38'/%3E%3C/svg%3E" />
+  </head>
+  <body>
+    <canvas id="stage" aria-hidden="true"></canvas>
+    <div id="ui">
+      <main id="screen"></main>
+      <div id="overlay"></div>
+      <div id="toasts" role="status" aria-live="polite"></div>
+    </div>
+    <noscript>O erock precisa de JavaScript para rodar.</noscript>
+    <script type="module" src="/src/client/main.ts"></script>
+  </body>
+</html>

@@ -153,7 +153,10 @@ export class PistaView extends ArenaView<PistaState, PistaLayout> {
   }
 
   override onEvent(event: GameEvent): void {
-    if (event.k === 'fall') this.fx.splash(event.x, event.y, SEA);
+    if (event.k === 'fall') {
+      this.fx.splash(event.x, event.y, SEA);
+      this.sound('splash', 0.6);
+    }
     if (event.k === 'finish') {
       const { finishX, height } = this.layout;
       this.fx.confetti(finishX + 1, height * 0.25, 2.5, 34);

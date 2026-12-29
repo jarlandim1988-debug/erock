@@ -23,7 +23,7 @@ export const APP_FLOW: Transitions<AppState> = {
   play: ['home', 'lobby'],
   lobby: ['match', 'home'],
   match: ['podium', 'lobby', 'home'],
-  podium: ['lobby', 'home', 'rewards'],
+  podium: ['lobby', 'home'],
   skins: ['home', 'shop', 'rewards'],
   shop: ['home', 'skins', 'rewards'],
   rewards: ['home', 'skins', 'play'],

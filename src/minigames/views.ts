@@ -9,6 +9,8 @@ import type { ChuvaLayout } from './chuva-caotica/logic.ts';
 import { ChuvaView } from './chuva-caotica/view.ts';
 import type { PistaLayout } from './pista-insana/logic.ts';
 import { PistaView } from './pista-insana/view.ts';
+import type { TreinoLayout } from './treino/logic.ts';
+import { TreinoView } from './treino/view.ts';
 
 export type ViewFactory = (kit: ArenaKit, layout: unknown) => ArenaView;
 
@@ -19,6 +21,7 @@ export const VIEWS: Readonly<Record<string, ViewFactory>> = {
   'pista-insana': (kit, layout) => new PistaView(kit, layout as PistaLayout),
   'area-instavel': (kit, layout) => new AreaView(kit, layout as AreaLayout),
   'chuva-caotica': (kit, layout) => new ChuvaView(kit, layout as ChuvaLayout),
+  treino: (kit, layout) => new TreinoView(kit, layout as TreinoLayout),
 };
 
 export function viewFor(id: string): ViewFactory {

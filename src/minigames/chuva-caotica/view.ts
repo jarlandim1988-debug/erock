@@ -170,11 +170,13 @@ export class ChuvaView extends ArenaView<ChuvaState, ChuvaLayout> {
     if (event.name === 'coco') {
       this.fx.shards(event.x, event.y, 0.3, ['#7a4a26', '#5c3518', '#fffaf0'], 9);
       this.fx.dust(event.x, event.y, 6, '#fffaf0', 3.4);
+      this.sound('coco', 0.5);
     } else if (event.name === 'jaca') {
       this.fx.shards(event.x, event.y, 0.5, ['#f5c53d', '#e8a91c', '#8fae3a'], 18);
       this.fx.splash(event.x, event.y, 0.2, '#ffd75e');
       this.fx.ring(event.x, event.y, 3.7, '#ffe9a0', 0.45);
       this.fx.word('PLOFT!', event.x, event.y, 2, '#ffd23a', 1.2);
+      this.sound('jaca', 0.8);
     }
   }
 

@@ -93,9 +93,9 @@ export class Silhouette {
     this.points = curve.getPoints((outline.length - 1) * detail).map((p) => new Vector2(Math.max(0, p.x), p.y));
   }
 
-  /** Corpo inteiro. A frente é +Z. */
+  /** Corpo inteiro. A frente é +Z; a emenda da volta fica nas costas, longe do rosto. */
   body(segments = 28): LatheGeometry {
-    return new LatheGeometry(this.points, segments);
+    return new LatheGeometry(this.points, segments, Math.PI);
   }
 
   /** Recorte frontal ligeiramente à frente do corpo: é onde o rosto é colado. */

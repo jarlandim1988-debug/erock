@@ -2,6 +2,7 @@ import { Group, Mesh, type BufferGeometry, type Material, type Object3D } from '
 import type { Vec } from '../../core/lib/math.ts';
 import type { PlayerSnap } from '../../core/minigame/round.ts';
 import type { GameEvent } from '../../core/sim/types.ts';
+import type { SfxName } from '../audio/sfx.ts';
 import type { Effects } from './effects.ts';
 import type { CameraShot } from './framing.ts';
 import type { SkyLook } from './sky.ts';
@@ -12,6 +13,8 @@ export const LABEL_HEIGHT = 2.1;
 /** O que a view recebe pronto. */
 export interface ArenaKit {
   fx: Effects;
+  /** Toca um som. Em prévias mudas não faz nada. */
+  sound: (name: SfxName, volume?: number) => void;
 }
 
 /** Contexto de um quadro. */
@@ -35,10 +38,12 @@ export abstract class ArenaView<State = unknown, Layout = unknown> {
   /** Tudo que for adicionado aqui some sozinho no fim da rodada. */
   readonly root = new Group();
   protected readonly fx: Effects;
+  protected readonly sound: ArenaKit['sound'];
   protected readonly layout: Layout;
 
   constructor(kit: ArenaKit, layout: Layout) {
     this.fx = kit.fx;
+    this.sound = kit.sound;
     this.layout = layout;
   }
 

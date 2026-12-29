@@ -189,7 +189,9 @@ export class Match {
     }
     this.round.step(dt);
     this.collectEvents();
-    if (this.round.finished) this.enter('finish');
+    if (!this.round.finished) return;
+    this.closeRound();
+    this.enter('finish');
   }
 
   private advancePhase(): void {
@@ -200,7 +202,6 @@ export class Match {
         this.releaseControls();
         return this.enter('playing');
       case 'finish':
-        this.closeRound();
         return this.enter('result');
       case 'result':
         if (this.index + 1 >= this.playlist.length) return this.enter('over');
