@@ -173,6 +173,7 @@ export class GameScene implements StageScene {
     this.sky.dispose();
     for (const actor of this.actors.values()) {
       disposeTree(actor.ground);
+      if (actor.arrow) disposeTree(actor.arrow);
       actor.label.material.dispose();
     }
   }
@@ -197,7 +198,9 @@ export class GameScene implements StageScene {
       ground.add(blob);
     }
 
-    const label = textSprite(isMine ? 'VOCÊ' : member.name, isMine ? '#ffffff' : color, isMine ? 0.62 : 0.5);
+    // Com dois jogadores no mesmo aparelho, "VOCÊ" não diria qual é qual.
+    const alone = isMine && this.options.mine.length === 1;
+    const label = textSprite(alone ? 'VOCÊ' : member.name, isMine ? '#ffffff' : color, isMine ? 0.62 : 0.5);
     label.visible = !this.options.bare;
     let arrow: Mesh | null = null;
     if (isMine && !this.options.bare) {

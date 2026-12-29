@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, Server } from 'node:http';
 import type { Duplex } from 'node:stream';
-import { WebSocketServer, type RawData, type WebSocket } from 'ws';
+import { WebSocket, WebSocketServer, type RawData } from 'ws';
 import { parseClientMessage, type ClientMessage, type RoomErrorCode, type ServerMessage } from '../core/room/protocol.ts';
 import type { Room } from '../core/room/room.ts';
 import { RoomRegistry } from './room-registry.ts';
@@ -38,9 +38,16 @@ export function attachGameServer(http: Pick<Server, 'on' | 'off'>): GameServer {
   const sockets = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE_BYTES });
   const connections = new Map<string, Connection>();
 
+  /** A sala manda o mesmo objeto para todos: converte uma vez só por envio, não por pessoa. */
+  let encoded: { message: ServerMessage; text: string } | null = null;
+  const encode = (message: ServerMessage): string => {
+    if (encoded?.message !== message) encoded = { message, text: JSON.stringify(message) };
+    return encoded.text;
+  };
+
   const send = (client: string, message: ServerMessage): void => {
     const connection = connections.get(client);
-    if (connection?.socket.readyState === connection?.socket.OPEN) connection?.socket.send(JSON.stringify(message));
+    if (connection?.socket.readyState === WebSocket.OPEN) connection.socket.send(encode(message));
     // Removido da sala pelo anfitrião: a conexão continua, livre para entrar em outra.
     if (message.t === 'closed' && connection) connection.room = null;
   };

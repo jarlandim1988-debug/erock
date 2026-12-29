@@ -4,7 +4,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createGzip } from 'node:zlib';
-import { attachGameServer } from './game-server.ts';
+import { GAME_PATH, attachGameServer } from './game-server.ts';
 
 /** Produção: um processo só entrega o jogo compilado (dist/) e as salas online. */
 
@@ -76,6 +76,10 @@ const http = createServer((request, response) => {
   });
 });
 const game = attachGameServer(http);
+// Em produção ninguém mais atende upgrades: recusa os outros em vez de deixá-los pendurados.
+http.on('upgrade', (request, socket) => {
+  if (request.url?.split('?')[0] !== GAME_PATH) socket.destroy();
+});
 
 http.listen(PORT, () => console.log(`erock no ar: http://localhost:${PORT}`));
 

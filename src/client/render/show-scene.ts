@@ -50,6 +50,8 @@ const PODIUM = [
   { x: -2.3, height: 1.15, color: '#cfd8e3' },
   { x: 2.3, height: 0.75, color: '#e0905a' },
 ] as const;
+/** Do 4º lugar em diante: aplaudem dos lados, sem tapar os degraus. */
+const BESIDE_PODIUM = [[-4.2, 0.4], [4.2, 0.4], [-5.4, 1.3], [5.4, 1.3], [-4.2, 2.1]] as const;
 
 /**
  * Palco de auditório, com raios no fundo e lâmpadas piscando na beirada.
@@ -117,7 +119,10 @@ export class ShowScene implements StageScene {
   shot(view: Viewport): CameraShot {
     const free = (view.width - view.left - view.right) / Math.max(1, view.height - view.top - view.bottom);
     if (this.arrangement === 'solo') return { x: 0, y: 0, width: 2.9, depth: 1.4, headroom: 2.5, yaw: 0, pitch: 14 };
-    if (this.arrangement === 'podio') return { x: 0, y: 0, width: 7.6, depth: 2.2, headroom: 4.2, yaw: 0, pitch: 12 };
+    if (this.arrangement === 'podio') {
+      const extra = this.actors.size - PODIUM.length;
+      return { x: 0, y: 0, width: extra <= 0 ? 7.4 : extra <= 2 ? 10.4 : 12.4, depth: 2.2, headroom: 4.2, yaw: 0, pitch: 12 };
+    }
     const columns = Math.min(4, Math.max(2, this.actors.size));
     return { x: 0, y: -0.8, width: Math.max(columns * 2 + 0.6, free > 1.6 ? 7 : 0), depth: 3.2, headroom: this.actors.size > 4 ? 4.6 : 2.7, yaw: 0, pitch: 14 };
   }
@@ -153,7 +158,9 @@ export class ShowScene implements StageScene {
     if (this.arrangement === 'solo') return { x: 0, y: 0, z: 0.35 };
     if (this.arrangement === 'podio') {
       const step = PODIUM[index];
-      return step ? { x: step.x, y: 0, z: step.height } : { x: (index - 5) * 1.6 + 0.8, y: 2.1, z: 0 };
+      if (step) return { x: step.x, y: 0, z: step.height };
+      const [x, y] = BESIDE_PODIUM[(index - PODIUM.length) % BESIDE_PODIUM.length] as readonly [number, number];
+      return { x, y, z: 0 };
     }
     // Até quatro numa fila; o resto sobe no degrau de trás.
     const front = Math.min(4, total);

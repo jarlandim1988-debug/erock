@@ -15,6 +15,8 @@ const gameServer = (): Plugin => ({
 
 export default defineConfig({
   plugins: [gameServer()],
+  // Caminhos relativos: o build roda em qualquer subpasta (itch.io, GitHub Pages...).
+  base: './',
   build: {
     target: 'es2022',
     // O Three.js sozinho passa do limite padrão de aviso.

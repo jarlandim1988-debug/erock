@@ -3,7 +3,7 @@ import {
   TorusGeometry, TubeGeometry, Vector2, Vector3, type BufferGeometry,
 } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { ArenaView, type ArenaKit, type ViewFrame } from '../../client/render/arena-view.ts';
+import { ArenaView, disposeTree, type ArenaKit, type ViewFrame } from '../../client/render/arena-view.ts';
 import type { CameraShot } from '../../client/render/framing.ts';
 import { setMaterial, toyMaterial } from '../../client/render/materials.ts';
 import { Sculpture, mix, warp } from '../../client/render/sculpt.ts';
@@ -116,7 +116,7 @@ export class BombaView extends ArenaView<BombaState, BombaLayout> {
     for (const [id, bomb] of this.bombs) {
       if (state.bombs.some((b) => b.id === id)) continue;
       bomb.group.removeFromParent();
-      bomb.shell.dispose();
+      disposeTree(bomb.group);
       this.bombs.delete(id);
     }
     for (const b of state.bombs) this.moveBomb(b, frame);

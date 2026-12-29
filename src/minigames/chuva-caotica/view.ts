@@ -3,7 +3,7 @@ import {
   PlaneGeometry, RingGeometry, SphereGeometry, Vector3, type BufferGeometry, type Sprite,
 } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { ArenaView, LABEL_HEIGHT, type ArenaKit, type ViewFrame } from '../../client/render/arena-view.ts';
+import { ArenaView, LABEL_HEIGHT, disposeTree, type ArenaKit, type ViewFrame } from '../../client/render/arena-view.ts';
 import type { CameraShot } from '../../client/render/framing.ts';
 import { setMaterial, toyMaterial } from '../../client/render/materials.ts';
 import { addCloud, addPalm, chevronTexture, islandRock } from '../../client/render/scenery.ts';
@@ -67,6 +67,8 @@ export class ChuvaView extends ArenaView<ChuvaState, ChuvaLayout> {
       if (alive.has(id)) continue;
       f.fruit.removeFromParent();
       f.mark.removeFromParent();
+      // São centenas por rodada: sem isto, a memória de vídeo só cresceria.
+      disposeTree(f.mark);
       this.fruits.delete(id);
     }
     for (const h of state.hazards) this.moveFruit(h, frame);
@@ -178,6 +180,12 @@ export class ChuvaView extends ArenaView<ChuvaState, ChuvaLayout> {
       this.fx.word('PLOFT!', event.x, event.y, 2, '#ffd23a', 1.2);
       this.sound('jaca', 0.8);
     }
+  }
+
+  override dispose(): void {
+    super.dispose();
+    for (const model of [...Object.values(this.models), this.goo]) model.dispose();
+    this.gooMaterial.dispose();
   }
 
   // ----------------------------------------------------------------- cenário
