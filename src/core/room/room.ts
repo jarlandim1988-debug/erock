@@ -50,10 +50,12 @@ export class Room {
   readonly kind: RoomKind;
   private readonly options: RoomOptions;
   private readonly rng: Rng;
-  /** Conexões na ordem de chegada: a primeira é a anfitriã. */
+  /** Pessoas na ordem de chegada: a primeira presente é a anfitriã. */
   private readonly clients: string[] = [];
+  /** Quem está fora agora, com o lugar guardado. */
+  private readonly absent = new Set<string>();
   private seats: SeatInfo[] = [];
-  /** Lugares de quem saiu no meio da partida e estão sendo jogados por um bot. */
+  /** Lugares de quem saiu de vez no meio da partida: um bot joga até o fim. */
   private readonly abandoned = new Set<string>();
   private rounds: number = DEFAULT_ROUNDS;
   private match: Match | null = null;
@@ -103,18 +105,48 @@ export class Room {
     this.clients.push(client);
     this.addSeat(profile, client);
     if (this.kind === 'public') this.startsIn ??= PUBLIC_WAIT_SECONDS;
-    this.options.send(client, { t: 'welcome', client });
     this.broadcastRoom();
     return null;
   }
 
+  /** Saiu da tela, mas pode voltar: o lugar fica guardado e, na partida, um bot joga por ela. */
+  away(client: string): void {
+    if (!this.clients.includes(client) || this.absent.has(client)) return;
+    this.absent.add(client);
+    for (const seat of this.seatsOf(client)) {
+      seat.away = true;
+      this.match?.takeOver(seat.id);
+    }
+    this.broadcastRoom();
+  }
+
+  /** Voltou: reassume o boneco e recebe tudo o que precisa para redesenhar a tela. */
+  back(client: string): void {
+    if (!this.clients.includes(client)) return;
+    this.absent.delete(client);
+    for (const seat of this.seatsOf(client)) {
+      seat.away = false;
+      this.match?.giveBack(seat.id);
+    }
+    this.broadcastRoom();
+    this.options.send(client, { t: 'match', match: this.match?.header() ?? null });
+  }
+
+  /** Encerra para todos. Usado quando a sala não tem como continuar. */
+  close(): void {
+    for (const client of this.clients) this.options.send(client, { t: 'closed', reason: 'lost' });
+    this.clients.length = 0;
+  }
+
+  /** Saiu de vez. */
   leave(client: string): void {
     const index = this.clients.indexOf(client);
     if (index < 0) return;
     this.clients.splice(index, 1);
+    this.absent.delete(client);
     if (this.match) {
-      for (const seat of this.seats.filter((s) => s.client === client)) {
-        Object.assign(seat, { bot: true, client: null, ready: true });
+      for (const seat of this.seatsOf(client)) {
+        Object.assign(seat, { bot: true, client: null, ready: true, away: false });
         this.abandoned.add(seat.id);
         this.match.takeOver(seat.id);
       }
@@ -130,7 +162,9 @@ export class Room {
     if (!this.clients.includes(client)) return;
     if (command.t === 'input') {
       const seat = this.seats.find((s) => s.id === command.seat);
-      if (seat?.client === client) this.match?.setInput(seat.id, { x: command.x, y: command.y, press: command.press });
+      if (seat?.client !== client || this.absent.has(client)) return;
+      const { x, y, press, n } = command;
+      this.match?.setInput(seat.id, { x, y, press, n });
       return;
     }
     const error = this.apply(client, command);
@@ -142,6 +176,10 @@ export class Room {
       case 'leave':
         this.leave(client);
         return null;
+      case 'away':
+        if (command.on) this.away(client);
+        else this.back(client);
+        return null;
       case 'profile':
         return this.inLobby(() => {
           const seat = this.seats.find((s) => s.client === client) as SeatInfo;
@@ -149,13 +187,12 @@ export class Room {
         });
       case 'ready':
         return this.inLobby(() => {
-          for (const seat of this.seats) if (seat.client === client) seat.ready = command.ready;
+          for (const seat of this.seatsOf(client)) seat.ready = command.ready;
           this.hurryPublicStart();
         });
       case 'addGuest':
         return this.inLobby(() => {
-          const mine = this.seats.filter((s) => s.client === client).length;
-          if (mine < 2 && this.makeSpace()) this.addSeat(command.profile, client);
+          if (this.seatsOf(client).length < 2 && this.makeSpace()) this.addSeat(command.profile, client);
         });
       case 'remove':
         return this.removeSeat(client, command.seat);
@@ -186,7 +223,8 @@ export class Room {
   }
 
   private get host(): string | null {
-    return this.kind === 'public' ? null : (this.clients[0] ?? null);
+    if (this.kind === 'public') return null;
+    return this.clients.find((c) => !this.absent.has(c)) ?? this.clients[0] ?? null;
   }
 
   private asHost(client: string, action: () => RoomErrorCode | null): RoomErrorCode | null {
@@ -221,6 +259,10 @@ export class Room {
 
   // --------------------------------------------------------------- lugares
 
+  private seatsOf(client: string): SeatInfo[] {
+    return this.seats.filter((s) => s.client === client);
+  }
+
   private addSeat(profile: Profile, client: string | null): void {
     const taken = new Set(this.seats.map((s) => s.color));
     const color = [0, 1, 2, 3, 4, 5, 6, 7].find((c) => !taken.has(c)) ?? 0;
@@ -231,6 +273,7 @@ export class Room {
       bot: client === null,
       ready: client === null,
       client,
+      away: false,
     });
   }
 
@@ -258,7 +301,7 @@ export class Room {
   private requestStart(): RoomErrorCode | null {
     if (this.match) return 'in-match';
     if (this.seats.length < 2) return 'need-players';
-    const waiting = this.seats.some((s) => !s.bot && !s.ready && s.client !== this.host);
+    const waiting = this.seats.some((s) => !s.bot && (s.away || !s.ready) && s.client !== this.host);
     if (waiting) return 'not-ready';
     this.startMatch();
     return null;
@@ -266,7 +309,8 @@ export class Room {
 
   private startMatch(): void {
     this.match = new Match({
-      players: this.seats.map(({ id, bot }) => ({ id, bot })),
+      id: this.rng.int(1, 2 ** 31).toString(36),
+      players: this.seats.map(({ id, bot, away }) => ({ id, bot: bot || away })),
       minigames: this.options.minigames,
       rounds: this.rounds,
       seed: this.rng.int(1, 2 ** 31),
@@ -293,14 +337,14 @@ export class Room {
   /** Todos prontos numa sala pública: não há por que esperar o relógio inteiro. */
   private hurryPublicStart(): void {
     if (this.startsIn === null) return;
-    if (this.seats.every((s) => s.ready)) this.startsIn = Math.min(this.startsIn, PUBLIC_READY_SECONDS);
+    if (this.seats.every((s) => s.ready || s.away)) this.startsIn = Math.min(this.startsIn, PUBLIC_READY_SECONDS);
   }
 
   // ----------------------------------------------------------------- relógio
 
-  /** Avança um tick da sala. */
+  /** Avança um tick da sala. Sem ninguém olhando, ela espera parada. */
   step(dt: number): void {
-    if (this.paused) return;
+    if (this.paused || this.absent.size === this.clients.length) return;
     this.ticks++;
     if (!this.match) {
       this.countDownPublicStart(dt);
@@ -324,10 +368,6 @@ export class Room {
 
   private countDownPublicStart(dt: number): void {
     if (this.startsIn === null) return;
-    if (this.isEmpty) {
-      this.startsIn = null;
-      return;
-    }
     this.startsIn -= dt;
     if (this.startsIn > 0) return;
     while (this.seats.length < PUBLIC_MIN_SEATS) this.addBot();
@@ -337,7 +377,7 @@ export class Room {
   // ------------------------------------------------------------------ envio
 
   private broadcast(message: ServerMessage): void {
-    for (const client of this.clients) this.options.send(client, message);
+    for (const client of this.clients) if (!this.absent.has(client)) this.options.send(client, message);
   }
 
   private broadcastRoom(): void {

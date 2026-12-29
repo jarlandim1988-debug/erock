@@ -247,8 +247,8 @@ export class GameScene implements StageScene {
     const base = { x: p.x, y: p.y, z: p.z, face: p.face, speed };
     if (this.winners.has(p.id) || p.status === 'done') return { ...base, face: this.towardCamera(), action: 'cheer', mood: 'joy' };
     if (p.status === 'falling') return { ...base, action: 'fall', mood: 'scared' };
-    if (p.stunned) return { ...base, action: p.z > 0.05 ? 'tumble' : 'idle', mood: 'ouch' };
-    if (p.dashing) return { ...base, action: 'dash', mood: 'ok' };
+    if (p.stun > 0) return { ...base, action: p.z > 0.05 ? 'tumble' : 'idle', mood: 'ouch' };
+    if (p.dash > 0 || p.lunging) return { ...base, action: 'dash', mood: 'ok' };
     return { ...base, action: speed > 0.7 ? 'run' : 'idle', mood: 'ok' };
   }
 

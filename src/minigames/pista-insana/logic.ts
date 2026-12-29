@@ -4,13 +4,14 @@ import { Minigame, type Arena, type BotMind, type Intent, type MinigameDef } fro
 import { TUNING } from '../../core/sim/tuning.ts';
 import { SOLID, type Obstacle, type Surface } from '../../core/sim/types.ts';
 import type { Player, World } from '../../core/sim/world.ts';
-import { TRACK_HEIGHT, buildTrack, inside, type MoverKind, type Patch, type Rect, type Track } from './track.ts';
+import { TRACK_HEIGHT, buildTrack, inside, makeMover, stepMover, type MoverKind, type Patch, type Rect, type Track } from './track.ts';
 
 export interface PistaState {
-  movers: { id: string; kind: MoverKind; ax: number; ay: number; bx: number; by: number; r: number }[];
-  rafts: { id: number; x: number; y: number; w: number; h: number }[];
-  /** Quantos já chegaram, como texto (é um valor discreto). */
-  arrived: string;
+  /** `v`, `to` e `wait` dizem como cada um segue (ver Mover). */
+  movers: {
+    id: string; kind: MoverKind; ax: number; ay: number; bx: number; by: number; r: number; v: number; to: number; wait: number;
+  }[];
+  rafts: { id: number; x: number; y: number; w: number; h: number; vy: number }[];
 }
 
 export interface PistaLayout {
@@ -35,7 +36,7 @@ const PATCH_SURFACE: Record<Patch['kind'], Omit<Surface, 'vx' | 'vy'>> = {
 class PistaInsana extends Minigame<PistaState, PistaLayout> {
   readonly arena: Arena;
   private readonly track: Track;
-  private readonly bodies: Obstacle[];
+  private bodies: Obstacle[];
   private readonly finishOrder: string[] = [];
   private closesAt = Infinity;
   private readonly startRows: number[];
@@ -69,9 +70,31 @@ class PistaInsana extends Minigame<PistaState, PistaLayout> {
   }
 
   update(dt: number): void {
-    for (const mover of this.track.movers) mover.step(dt);
-    for (const raft of this.track.rafts) raft.step(dt);
+    this.coast(dt);
     for (const p of this.world.active()) if (p.x >= this.track.finishX) this.arrive(p);
+  }
+
+  override coast(dt: number): void {
+    for (const mover of this.track.movers) stepMover(mover, dt, this.world.rng);
+    for (const raft of this.track.rafts) raft.step(dt);
+  }
+
+  override restore(state: PistaState, { holes, patches, segments }: PistaLayout): void {
+    const movers = state.movers.map(({ id, kind, r, v, to, wait, ...ends }) => {
+      const mover = Object.assign(makeMover(kind, id, ends, r), { v, to, wait });
+      if (kind === 'helice') mover.body.spin = v;
+      else mover.body.vy = v;
+      return mover;
+    });
+    // Por um instante, a balsa segue reto na velocidade em que está.
+    const rafts = state.rafts.map((r) => ({
+      ...r,
+      step(dt: number) {
+        this.y += this.vy * dt;
+      },
+    }));
+    Object.assign(this.track, { holes, patches, segments, movers, rafts });
+    this.bodies = movers.map((m) => m.body);
   }
 
   /** Renasce no começo do trecho em que caiu. */
@@ -98,11 +121,11 @@ class PistaInsana extends Minigame<PistaState, PistaLayout> {
 
   state(): PistaState {
     return {
-      movers: this.track.movers.map(({ kind, body: b }) => ({
+      movers: this.track.movers.map(({ kind, body: b, v, to, wait }) => ({
         id: b.id, kind, ax: round2(b.ax), ay: round2(b.ay), bx: round2(b.bx), by: round2(b.by), r: b.r,
+        v: round2(v), to: round2(to), wait: round2(wait),
       })),
-      rafts: this.track.rafts.map((r) => ({ id: r.id, x: round2(r.x), y: round2(r.y), w: r.w, h: r.h })),
-      arrived: String(this.finishOrder.length),
+      rafts: this.track.rafts.map((r) => ({ id: r.id, x: round2(r.x), y: round2(r.y), w: r.w, h: r.h, vy: round2(r.vy) })),
     };
   }
 

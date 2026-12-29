@@ -19,7 +19,7 @@ describe('Chão que Cai', () => {
   test('no primeiro instante nada racha: dá tempo de reagir ao VALENDO', () => {
     const round = new Round(chaoQueCai, ids(4), 1);
     advance(round, 0.8);
-    expect(stateOf(round).tiles).not.toMatch(/[x.]/);
+    expect(stateOf(round).tiles).not.toMatch(/[a-z.]/);
   });
 
   test('pisar racha o ladrilho na hora e ele some logo depois', () => {
@@ -28,8 +28,12 @@ describe('Chão que Cai', () => {
     settle(round);
     expect(tileAt(round, x, y)).toBe('#');
     advance(round, 0.1);
-    expect(tileAt(round, x, y)).toBe('x');
-    advance(round, 1);
+    const cracked = tileAt(round, x, y);
+    expect(cracked).toMatch(/[a-z]/);
+    // A letra diz quanto falta: vai voltando no alfabeto até cair.
+    advance(round, 0.3);
+    expect(tileAt(round, x, y) < cracked).toBe(true);
+    advance(round, 0.7);
     expect(tileAt(round, x, y)).toBe('.');
   });
 

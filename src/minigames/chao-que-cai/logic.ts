@@ -5,13 +5,28 @@ import { TUNING } from '../../core/sim/tuning.ts';
 import { SOLID, type Surface } from '../../core/sim/types.ts';
 import type { Player, World } from '../../core/sim/world.ts';
 
-/** '#' inteiro, 'x' rachando, '.' buraco. Texto para não ser interpolado. */
-type TileMark = '#' | 'x' | '.';
+/** '#' inteiro, 'x' rachando, '.' buraco. */
+export type TileMark = '#' | 'x' | '.';
 
 export interface ChaoState {
-  /** Um caractere por ladrilho, linha a linha. */
+  /**
+   * Um caractere por ladrilho, linha a linha:
+   *   '#' inteiro      '.' buraco
+   *   'a' a 'z' rachando: quanto mais perto do 'a', mais perto de cair
+   *   'A' a 'E' buraco prestes a voltar: quanto mais perto do 'A', antes
+   */
   tiles: string;
 }
+
+/** Cada letra vale este tempo, em segundos. */
+const LETTER = 0.06;
+const RETURN_NOTICE = 5 * LETTER;
+const encode = (first: 'a' | 'A', left: number): string =>
+  String.fromCharCode(first.charCodeAt(0) + Math.min(25, Math.max(0, Math.floor(left / LETTER))));
+const decode = (letter: string): number => ((letter.charCodeAt(0) & 31) - 0.5) * LETTER;
+
+/** Em que situação está o ladrilho descrito por um caractere do estado. */
+export const tileMark = (letter = '.'): TileMark => (letter === '#' ? '#' : letter >= 'a' ? 'x' : '.');
 
 export interface ChaoLayout {
   cols: number;
@@ -72,17 +87,34 @@ class ChaoQueCai extends Minigame<ChaoState, ChaoLayout> {
   update(dt: number): void {
     const now = this.world.time;
     this.world.mods.knock = lerp(0.8, 1.35, clamp01(now / 35));
-
-    const delay = lerp(0.62, 0.42, clamp01(now / 30));
-    if (now > GRACE) for (const p of this.world.active()) if (p.footing) this.crackUnder(p, delay);
-    this.tiles.forEach((tile, i) => this.advance(tile, i, dt, now));
-
+    this.coast(dt);
     if (now < COLLAPSE_AT) this.maybeQuake(now);
     else this.collapse(now);
   }
 
+  /** O que se sabe de antemão: pisou, racha; rachou, cai na hora marcada. */
+  override coast(dt: number): void {
+    const now = this.world.time;
+    const delay = lerp(0.62, 0.42, clamp01(now / 30));
+    if (now > GRACE) for (const p of this.world.active()) if (p.footing) this.crackUnder(p, delay);
+    this.tiles.forEach((tile, i) => this.advance(tile, i, dt, now));
+  }
+
+  override restore({ tiles }: ChaoState): void {
+    this.tiles.forEach((tile, i) => {
+      const letter = tiles[i] ?? '.';
+      tile.mark = tileMark(letter);
+      tile.timer = letter === '.' || letter === '#' ? Infinity : decode(letter);
+    });
+  }
+
   state(): ChaoState {
-    return { tiles: this.tiles.map((t) => t.mark).join('') };
+    const returning = this.world.time < COLLAPSE_AT;
+    const letter = ({ mark, timer }: Tile): string => {
+      if (mark === 'x') return encode('a', timer);
+      return mark === '.' && returning && timer < RETURN_NOTICE ? encode('A', timer) : mark;
+    };
+    return { tiles: this.tiles.map(letter).join('') };
   }
 
   layout(): ChaoLayout {

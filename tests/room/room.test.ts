@@ -83,6 +83,29 @@ describe('lobby', () => {
     expect(seatNames(room)).toEqual(['Leo']);
   });
 
+  test('sair do app no lobby não perde o lugar nem o posto de anfitrião', () => {
+    const room = makeRoom();
+    room.join('c1', profile('Bia'));
+    room.away('c1'); // foi ao WhatsApp mandar o código
+    expect(room.isEmpty).toBe(false);
+    expect(room.join('c2', profile('Leo'))).toBeNull();
+    // Enquanto ela está fora, quem está presente pode tocar a sala.
+    expect(room.info().host).toBe('c2');
+    room.back('c1');
+    expect(room.info().host).toBe('c1');
+    expect(seatNames(room)).toEqual(['Bia', 'Leo']);
+  });
+
+  test('ausente não conta como pronto', () => {
+    const room = makeRoom();
+    room.join('c1', profile('Bia'));
+    room.join('c2', profile('Leo'));
+    room.handle('c2', { t: 'ready', ready: true });
+    room.away('c2');
+    room.handle('c1', { t: 'start' });
+    expect(errorsTo('c1')).toEqual(['not-ready']);
+  });
+
   test('só o anfitrião mexe na sala', () => {
     const room = makeRoom();
     room.join('c1', profile('Bia'));
@@ -164,6 +187,16 @@ describe('início da partida', () => {
     expect(room.info().seats.filter((s) => s.bot).length).toBeGreaterThanOrEqual(5);
   });
 
+  test('sala pública começa mesmo com alguém ausente, que joga por um bot até voltar', () => {
+    const room = makeRoom('public');
+    room.join('c1', profile('Bia'));
+    room.join('c2', profile('Leo'));
+    room.away('c2');
+    run(room, 25);
+    expect(room.info().stage).toBe('match');
+    expect(room.info().seats[1]).toMatchObject({ name: 'Leo', client: 'c2', bot: false, away: true });
+  });
+
   test('sala pública com todos prontos não espera o relógio', () => {
     const room = makeRoom('public');
     room.join('c1', profile('Bia'));
@@ -206,7 +239,7 @@ describe('durante a partida', () => {
     run(room, 7.2);
     const before = lastSnap('c1').snap.players.find((p) => p.id === seatOfLeo);
     for (let i = 0; i < 20; i++) {
-      room.handle('c1', { t: 'input', seat: seatOfLeo, x: 1, y: 0, press: 0 });
+      room.handle('c1', { t: 'input', seat: seatOfLeo, x: 1, y: 0, press: 0, n: 1 });
       room.step(TICK);
     }
     const after = lastSnap('c1').snap.players.find((p) => p.id === seatOfLeo);
@@ -224,6 +257,87 @@ describe('durante a partida', () => {
     expect(room.isEmpty).toBe(false);
     room.leave('c1');
     expect(room.isEmpty).toBe(true);
+  });
+
+  test('quem perde a conexão tem o lugar guardado: um bot joga até a pessoa voltar', () => {
+    const room = started();
+    run(room, 1);
+    room.away('c2');
+    expect(room.info().seats[1]).toMatchObject({ name: 'Leo', client: 'c2', bot: false, away: true });
+    run(room, 7);
+    expect(room.info().stage).toBe('match');
+
+    sent = [];
+    room.back('c2');
+    expect(room.info().seats[1]).toMatchObject({ client: 'c2', away: false });
+    // Recebe de novo tudo o que precisa para redesenhar a tela.
+    const got = sent.filter((s) => s.to === 'c2').map((s) => s.msg.t);
+    expect(got).toContain('room');
+    expect(got).toContain('match');
+
+    const seat = room.info().seats[1]?.id as string;
+    const x = () => lastSnap('c2').snap.players.find((p) => p.id === seat)?.vx ?? 0;
+    for (let i = 0; i < 12; i++) {
+      room.handle('c2', { t: 'input', seat, x: 1, y: 0, press: 0, n: 1 });
+      room.step(TICK);
+    }
+    expect(Math.abs(x())).toBeGreaterThan(1);
+  });
+
+  test('ausente não recebe estados, para não gastar dados com quem não está vendo', () => {
+    const room = started();
+    run(room, 1);
+    room.away('c2');
+    sent = [];
+    run(room, 1);
+    expect(sent.some((s) => s.to === 'c1' && s.msg.t === 'snap')).toBe(true);
+    expect(sent.some((s) => s.to === 'c2')).toBe(false);
+  });
+
+  test('trocar de app avisa a sala sem derrubar a conexão, e voltar devolve o boneco', () => {
+    const room = started();
+    run(room, 1);
+    room.handle('c2', { t: 'away', on: true });
+    expect(room.info().seats[1]?.away).toBe(true);
+    room.handle('c2', { t: 'away', on: false });
+    expect(room.info().seats[1]?.away).toBe(false);
+  });
+
+  test('sem ninguém olhando a partida espera parada, em vez de acabar sozinha', () => {
+    const room = started();
+    run(room, 1);
+    room.away('c1');
+    room.away('c2');
+    run(room, 60);
+    sent = [];
+    room.back('c1');
+    const header = sent.find((s) => s.to === 'c1' && s.msg.t === 'match')?.msg;
+    expect(header?.t === 'match' && header.match?.phase).toBe('intro');
+  });
+
+  test('quem saiu de vez enquanto estava ausente libera o lugar', () => {
+    const room = started();
+    room.away('c2');
+    room.leave('c2');
+    expect(room.info().seats[1]).toMatchObject({ client: null, bot: true, away: false });
+  });
+
+  test('cada partida tem uma identidade própria, para o prêmio nunca ser pago duas vezes', () => {
+    const room = started();
+    run(room, 0.1);
+    const idNow = () => {
+      const found = sent.findLast((s) => s.msg.t === 'match' && s.msg.match)?.msg;
+      return found?.t === 'match' ? found.match?.id : undefined;
+    };
+    const first = idNow();
+    expect(first).toBeTruthy();
+    run(room, 300);
+    expect(idNow()).toBe(first);
+    room.handle('c1', { t: 'lobby' });
+    room.handle('c2', { t: 'ready', ready: true });
+    room.handle('c1', { t: 'start' });
+    run(room, 0.1);
+    expect(idNow()).not.toBe(first);
   });
 
   test('ao fim, o anfitrião leva todos de volta ao lobby para a revanche', () => {

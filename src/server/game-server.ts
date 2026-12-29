@@ -1,8 +1,11 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import type { IncomingMessage, Server } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { WebSocket, WebSocketServer, type RawData } from 'ws';
-import { parseClientMessage, type ClientMessage, type RoomErrorCode, type ServerMessage } from '../core/room/protocol.ts';
+import {
+  PROTOCOL, parseClientMessage,
+  type ClientMessage, type Profile, type RoomErrorCode, type ServerMessage,
+} from '../core/room/protocol.ts';
 import type { Room } from '../core/room/room.ts';
 import { RoomRegistry } from './room-registry.ts';
 
@@ -10,15 +13,44 @@ export const GAME_PATH = '/ws';
 
 /** Maior mensagem legítima (perfil) tem ~200 bytes. */
 const MAX_MESSAGE_BYTES = 2048;
-/** Um cliente normal manda ~30 mensagens por segundo. */
-const MESSAGES_PER_SECOND = 120;
-const BURST = 240;
+/** Até 60 comandos por segundo por jogador, e pode haver dois no mesmo aparelho. */
+const MESSAGES_PER_SECOND = 180;
+const BURST = 360;
 const PING_INTERVAL_MS = 15_000;
+/** Tempo para voltar ao lugar: dá para sair do app, mandar o convite e voltar. */
+const HOLD_SECONDS = 180;
+/** Conexão entupida: melhor pular um estado do que mostrar o passado. */
+const MAX_BACKLOG_BYTES = 24_000;
 
-interface Connection {
-  id: string;
-  socket: WebSocket;
+/**
+ * Compressão com memória entre mensagens: um estado é quase igual ao anterior,
+ * então encolhe ~8 vezes. A franquia de dados das hospedagens grátis é curta.
+ * Janela de 13 bits: metade da memória do padrão, com o mesmo resultado.
+ */
+const DEFLATE = { serverMaxWindowBits: 13, zlibDeflateOptions: { level: 6, memLevel: 7 } };
+
+export interface GameServerOptions {
+  /** Por quanto tempo o lugar de quem caiu fica guardado. */
+  holdSeconds?: number;
+}
+
+/** Uma pessoa. Sobrevive à troca de conexão: é o que permite cair e voltar. */
+interface Person {
+  /** Público: aparece nos lugares da sala. */
+  readonly id: string;
+  /** Segredo: quem o apresenta volta para este lugar. */
+  readonly token: string;
   room: Room | null;
+  /** null enquanto está sem conexão. */
+  link: Link | null;
+  /** Corre enquanto está sem conexão. Quando acaba, o lugar é liberado. */
+  expiry: NodeJS.Timeout | null;
+}
+
+/** Uma conexão aberta. */
+interface Link {
+  readonly socket: WebSocket;
+  person: Person;
   alive: boolean;
   /** Balde de fichas: cada mensagem gasta uma, o tempo repõe. */
   tokens: number;
@@ -34,9 +66,14 @@ export interface GameServer {
  * Liga o jogo a um servidor HTTP existente. Atende só `/ws`; qualquer outro
  * upgrade é deixado para quem for de direito (em desenvolvimento, o Vite).
  */
-export function attachGameServer(http: Pick<Server, 'on' | 'off'>): GameServer {
-  const sockets = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE_BYTES });
-  const connections = new Map<string, Connection>();
+export function attachGameServer(http: Pick<Server, 'on' | 'off'>, options: GameServerOptions = {}): GameServer {
+  const { holdSeconds = HOLD_SECONDS } = options;
+  const sockets = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE_BYTES, perMessageDeflate: DEFLATE });
+  const links = new Set<Link>();
+  const people = new Map<string, Person>();
+  const byToken = new Map<string, Person>();
+
+  // ----------------------------------------------------------------- envio
 
   /** A sala manda o mesmo objeto para todos: converte uma vez só por envio, não por pessoa. */
   let encoded: { message: ServerMessage; text: string } | null = null;
@@ -45,85 +82,162 @@ export function attachGameServer(http: Pick<Server, 'on' | 'off'>): GameServer {
     return encoded.text;
   };
 
-  const send = (client: string, message: ServerMessage): void => {
-    const connection = connections.get(client);
-    if (connection?.socket.readyState === WebSocket.OPEN) connection.socket.send(encode(message));
-    // Removido da sala pelo anfitrião: a conexão continua, livre para entrar em outra.
-    if (message.t === 'closed' && connection) connection.room = null;
+  const transmit = (socket: WebSocket, message: ServerMessage): void => {
+    if (socket.readyState !== WebSocket.OPEN) return;
+    if (message.t === 'snap' && socket.bufferedAmount > MAX_BACKLOG_BYTES) return;
+    socket.send(encode(message));
+  };
+
+  const send = (id: string, message: ServerMessage): void => {
+    const person = people.get(id);
+    if (!person) return;
+    if (person.link) transmit(person.link.socket, message);
+    if (message.t !== 'closed') return;
+    // Tirado da sala: quem está conectado fica livre para entrar em outra.
+    person.room = null;
+    if (!person.link) forget(person);
   };
   const rooms = new RoomRegistry(send);
 
+  // --------------------------------------------------------------- conexões
+
   const onUpgrade = (request: IncomingMessage, socket: Duplex, head: Buffer): void => {
-    if (request.url?.split('?')[0] !== GAME_PATH) return;
-    sockets.handleUpgrade(request, socket, head, (ws) => welcome(ws));
+    const [path, query] = (request.url ?? '').split('?');
+    if (path !== GAME_PATH) return;
+    const current = new URLSearchParams(query).get('v') === String(PROTOCOL);
+    sockets.handleUpgrade(request, socket, head, (ws) => (current ? open(ws) : refuse(ws)));
   };
   http.on('upgrade', onUpgrade);
 
-  function welcome(socket: WebSocket): void {
-    const connection: Connection = {
-      id: randomUUID(), socket, room: null, alive: true, tokens: BURST, refilledAt: performance.now(),
-    };
-    connections.set(connection.id, connection);
-    socket.on('pong', () => (connection.alive = true));
+  function refuse(socket: WebSocket): void {
+    socket.on('error', () => socket.terminate());
+    transmit(socket, { t: 'closed', reason: 'outdated' });
+    socket.close();
+  }
+
+  function open(socket: WebSocket): void {
+    const link: Link = { socket, person: newPerson(), alive: true, tokens: BURST, refilledAt: performance.now() };
+    link.person.link = link;
+    links.add(link);
+    socket.on('pong', () => (link.alive = true));
     socket.on('error', () => socket.terminate());
     socket.on('close', () => {
-      exitRoom(connection);
-      connections.delete(connection.id);
+      links.delete(link);
+      hangUp(link);
     });
     socket.on('message', (data, isBinary) => {
-      if (!spendToken(connection)) {
+      // A pessoa já voltou por outra conexão: esta aqui não manda mais nada.
+      if (link.person.link !== link) return;
+      if (!spendToken(link)) {
         socket.close(1008, 'mensagens demais');
         return;
       }
       const message = isBinary ? null : decode(data);
-      if (message) route(connection, message);
-      else send(connection.id, { t: 'error', code: 'bad-message' });
+      if (message) route(link, message);
+      else transmit(socket, { t: 'error', code: 'bad-message' });
     });
   }
 
-  function route(connection: Connection, message: ClientMessage): void {
+  function route(link: Link, message: ClientMessage): void {
+    const { person } = link;
     switch (message.t) {
+      case 'ping':
+        return transmit(link.socket, { t: 'pong', at: message.at });
+      case 'resume':
+        return resume(link, message.token);
       case 'create':
-        return enterRoom(connection, rooms.create('private'), message.profile, 'full');
+        return enterRoom(person, rooms.create('private'), message.profile, 'full');
       case 'quick':
-        return enterRoom(connection, rooms.quick(), message.profile, 'full');
+        return enterRoom(person, rooms.quick(), message.profile, 'full');
       case 'join':
-        return enterRoom(connection, rooms.find(message.code) ?? null, message.profile, 'not-found');
+        return enterRoom(person, rooms.find(message.code) ?? null, message.profile, 'not-found');
       case 'leave':
-        return exitRoom(connection);
+        return exitRoom(person);
       default:
-        connection.room?.handle(connection.id, message);
+        person.room?.handle(person.id, message);
     }
   }
 
-  function enterRoom(connection: Connection, room: Room | null, profile: Parameters<Room['join']>[1], missing: RoomErrorCode): void {
-    if (room !== connection.room) exitRoom(connection);
-    const error = room ? room.join(connection.id, profile) : missing;
+  // --------------------------------------------------------------- pessoas
+
+  function newPerson(): Person {
+    const person: Person = {
+      id: randomUUID(), token: randomBytes(18).toString('base64url'), room: null, link: null, expiry: null,
+    };
+    people.set(person.id, person);
+    byToken.set(person.token, person);
+    return person;
+  }
+
+  /** A conexão acabou. Quem estava numa sala tem um tempo para voltar. */
+  function hangUp(link: Link): void {
+    const { person } = link;
+    if (person.link !== link) return;
+    person.link = null;
+    if (!person.room) return forget(person);
+    person.room.away(person.id);
+    person.expiry = setTimeout(() => forget(person), holdSeconds * 1000);
+  }
+
+  /** Retoma o lugar guardado, com a identidade de antes, nesta conexão. */
+  function resume(link: Link, token: string): void {
+    const person = byToken.get(token);
+    if (!person?.room) return transmit(link.socket, { t: 'error', code: 'gone' });
+    if (person === link.person) return;
+    forget(link.person);
+    if (person.expiry) clearTimeout(person.expiry);
+    person.expiry = null;
+
+    const previous = person.link;
+    person.link = link;
+    link.person = person;
+    if (previous) {
+      transmit(previous.socket, { t: 'closed', reason: 'moved' });
+      previous.socket.close();
+      person.room.away(person.id);
+    }
+    welcome(person);
+    person.room.back(person.id);
+  }
+
+  function forget(person: Person): void {
+    if (person.expiry) clearTimeout(person.expiry);
+    exitRoom(person);
+    people.delete(person.id);
+    byToken.delete(person.token);
+  }
+
+  const welcome = (person: Person): void => send(person.id, { t: 'welcome', client: person.id, token: person.token });
+
+  function enterRoom(person: Person, room: Room | null, profile: Profile, missing: RoomErrorCode): void {
+    if (room !== person.room) exitRoom(person);
+    if (room) welcome(person);
+    const error = room ? room.join(person.id, profile) : missing;
     if (!error) {
-      connection.room = room;
+      person.room = room;
       return;
     }
-    send(connection.id, { t: 'error', code: error });
+    send(person.id, { t: 'error', code: error });
     if (room) rooms.discardIfEmpty(room);
   }
 
-  function exitRoom(connection: Connection): void {
-    const { room } = connection;
+  function exitRoom(person: Person): void {
+    const { room } = person;
     if (!room) return;
-    connection.room = null;
-    room.leave(connection.id);
+    person.room = null;
+    room.leave(person.id);
     rooms.discardIfEmpty(room);
   }
 
-  // Sem isto, um celular que perdeu o sinal ficaria "na sala" para sempre.
+  // Sem isto, um celular que perdeu o sinal pareceria presente para sempre.
   const heartbeat = setInterval(() => {
-    for (const connection of connections.values()) {
-      if (!connection.alive) {
-        connection.socket.terminate();
+    for (const link of links) {
+      if (!link.alive) {
+        link.socket.terminate();
         continue;
       }
-      connection.alive = false;
-      connection.socket.ping();
+      link.alive = false;
+      link.socket.ping();
     }
   }, PING_INTERVAL_MS);
 
@@ -135,18 +249,20 @@ export function attachGameServer(http: Pick<Server, 'on' | 'off'>): GameServer {
       clearInterval(heartbeat);
       rooms.stop();
       http.off('upgrade', onUpgrade);
-      for (const { socket } of connections.values()) socket.terminate();
+      for (const { expiry } of people.values()) if (expiry) clearTimeout(expiry);
+      people.clear();
+      for (const { socket } of links) socket.terminate();
       sockets.close();
     },
   };
 }
 
-function spendToken(connection: Connection): boolean {
+function spendToken(link: Link): boolean {
   const now = performance.now();
-  connection.tokens = Math.min(BURST, connection.tokens + ((now - connection.refilledAt) / 1000) * MESSAGES_PER_SECOND);
-  connection.refilledAt = now;
-  connection.tokens -= 1;
-  return connection.tokens >= 0;
+  link.tokens = Math.min(BURST, link.tokens + ((now - link.refilledAt) / 1000) * MESSAGES_PER_SECOND);
+  link.refilledAt = now;
+  link.tokens -= 1;
+  return link.tokens >= 0;
 }
 
 function decode(data: RawData): ClientMessage | null {

@@ -89,6 +89,7 @@ export class RoomRegistry {
           // Uma sala com defeito não pode levar as outras junto.
           console.error(`Sala ${room.code} encerrada por erro`, error);
           this.rooms.delete(room.code);
+          room.close();
         }
       }
     }

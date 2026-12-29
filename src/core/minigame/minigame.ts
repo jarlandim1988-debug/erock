@@ -101,6 +101,18 @@ export abstract class Minigame<State = unknown, Layout = unknown> implements Phy
   ranking(): string[][] {
     return this.world.survivalRanking();
   }
+
+  // ------------------------------------------- previsão (só em jogo online)
+
+  /**
+   * O inverso de `state` + `layout`: deixa esta instância como a do servidor.
+   * A tela parte daí para prever o próximo instante com a mesma física. O
+   * padrão serve a arenas em que nada muda; nas outras, o teste de contrato avisa.
+   */
+  restore(_state: State, _layout: Layout): void {}
+
+  /** Continua por um passo o que já está em movimento, sem decidir quem perde nem o que surge. */
+  coast(_dt: number): void {}
 }
 
 const NO_OBSTACLES: readonly Obstacle[] = [];
