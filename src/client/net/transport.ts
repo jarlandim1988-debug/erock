@@ -3,7 +3,11 @@ import type { ClientMessage, ServerMessage } from '../../core/room/protocol.ts';
 /** Para onde o transporte entrega o que recebe. */
 export interface TransportHandlers {
   message(message: ServerMessage): void;
-  /** A conexão caiu sem aviso. */
+  /** Uma ida e volta até a sala foi medida, em segundos. */
+  trip(seconds: number): void;
+  /** A conexão caiu (false) ou voltou para o mesmo lugar (true). Enquanto isso, um bot joga. */
+  link(up: boolean): void;
+  /** Não deu para voltar: a sala acabou para esta tela. */
   lost(): void;
 }
 

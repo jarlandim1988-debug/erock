@@ -20,7 +20,9 @@ const claimLogin = (p: Profile, now: Date): Profile => {
   return take(p, ready.id, now);
 };
 
+let played = 0;
 const summary = (over: Partial<MatchSummary> = {}): MatchSummary => ({
+  id: `partida${++played}`,
   place: 2, players: 6, rounds: 5, roundWins: 1, hits: 4, kos: 2, seconds: 240, ...over,
 });
 

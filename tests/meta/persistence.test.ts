@@ -57,6 +57,28 @@ describe('perfil salvo', () => {
   });
 });
 
+describe('prêmio da partida', () => {
+  const match = { id: 'k3x9', place: 1, players: 4, rounds: 3, roundWins: 2, hits: 5, kos: 2, seconds: 120 };
+
+  test('a mesma partida não paga duas vezes, nem se a página recarregar no pódio', async () => {
+    const storage = new MemoryStorage();
+    const first = new LocalEconomy(storage, clock);
+    const paid = await first.finishMatch(match);
+    expect(paid.total).toBeGreaterThan(0);
+
+    const reloaded = new LocalEconomy(storage, clock);
+    expect(await reloaded.finishMatch(match)).toEqual({ total: 0, lines: [] });
+    expect(reloaded.profile).toEqual(first.profile);
+  });
+
+  test('a partida seguinte paga normalmente', async () => {
+    const economy = new LocalEconomy(new MemoryStorage(), clock);
+    const paid = await economy.finishMatch(match);
+    expect((await economy.finishMatch({ ...match, id: 'outra' })).total).toBe(paid.total);
+    expect(economy.profile.stats.matches).toBe(2);
+  });
+});
+
 describe('economia (fachada usada pelas telas)', () => {
   test('avisa quem está ouvindo a cada mudança, e só quando muda', async () => {
     const economy = new LocalEconomy(new MemoryStorage(), clock);
@@ -71,7 +93,7 @@ describe('economia (fachada usada pelas telas)', () => {
   test('os selos somem quando não há mais o que ver', async () => {
     const economy = new LocalEconomy(new MemoryStorage(), clock);
     expect(economy.badges()).toEqual({ rewards: 1, skins: 0 });
-    economy.finishMatch({ place: 1, players: 4, rounds: 3, roundWins: 2, hits: 0, kos: 0, seconds: 100 });
+    economy.finishMatch({ id: 'p1', place: 1, players: 4, rounds: 3, roundWins: 2, hits: 0, kos: 0, seconds: 100 });
     for (const r of economy.rewards().filter((x) => x.state === 'ready')) await economy.claim(r.id);
     expect(economy.badges().rewards).toBe(0);
     expect(economy.badges().skins).toBeGreaterThan(0);

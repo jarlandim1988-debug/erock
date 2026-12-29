@@ -15,6 +15,7 @@ const PATHS = {
   next: '<path d="m9.500 5 7 7-7 7" stroke-width="3"/>',
   plus: '<path d="M12 5v14M5 12h14" stroke-width="3"/>',
   copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>',
+  share: '<circle cx="18" cy="5" r="2.800"/><circle cx="6" cy="12" r="2.800"/><circle cx="18" cy="19" r="2.800"/><path d="m8.500 10.600 7-4.200M8.500 13.400l7 4.200"/>',
   crown: '<path d="M3.500 8 8 12l4-7 4 7 4.500-4-1.500 11H5L3.500 8Z" fill="currentColor"/>',
   bolt: '<path d="M13 2.500 5 13.500h6l-1 8 8-11h-6l1-8Z" fill="currentColor"/>',
   users: '<circle cx="9" cy="8" r="3.500"/><path d="M2.500 20c0-4 3-6 6.500-6s6.500 2 6.500 6"/><path d="M16 4.800a3.500 3.500 0 0 1 0 6.400M18 14.500c2.200.8 3.500 2.700 3.500 5.500"/>',

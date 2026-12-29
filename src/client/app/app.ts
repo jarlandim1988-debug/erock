@@ -1,16 +1,23 @@
 import { StateMachine } from '../../core/lib/fsm.ts';
 import type { RoundSnapshot } from '../../core/minigame/round.ts';
-import type { EntryCommand, Profile as RoomProfile, RoomErrorCode } from '../../core/room/protocol.ts';
+import type { CloseReason, EntryCommand, Profile as RoomProfile, RoomErrorCode } from '../../core/room/protocol.ts';
 import type { Economy } from '../../meta/economy.ts';
 import type { SettingsStore } from '../../meta/settings.ts';
 import type { AudioEngine } from '../audio/audio.ts';
 import type { InputManager } from '../input/input.ts';
+import { readInvite } from '../net/invite.ts';
+import { browserPage } from '../net/page-life.ts';
+import { seatMemory } from '../net/seat-memory.ts';
+import { serverUrl } from '../net/server-url.ts';
+import type { ServerWatch } from '../net/server-watch.ts';
 import { RoomSession } from '../net/session.ts';
+import { socketTransport } from '../net/socket-transport.ts';
 import type { Connect } from '../net/transport.ts';
 import type { Portraits } from '../render/portraits.ts';
 import type { Stage } from '../render/stage.ts';
 import { openOptions } from '../screens/options.ts';
 import { SCREENS } from '../screens/index.ts';
+import { openWaiting, type Waiting } from '../screens/waiting.ts';
 import { button } from '../ui/components.ts';
 import { h } from '../ui/dom.ts';
 import { APP_FLOW, type AppState } from './flow.ts';
@@ -32,6 +39,7 @@ export interface AppParts {
   input: InputManager;
   stage: Stage;
   portraits: Portraits;
+  server: ServerWatch;
 }
 
 interface Overlay {
@@ -47,7 +55,17 @@ const ROOM_ERRORS: Record<RoomErrorCode, string> = {
   'not-ready': 'Ainda tem gente que não está pronta.',
   'need-players': 'Falta adversário: chame alguém ou adicione um bot.',
   'bad-message': 'O servidor não entendeu o pedido.',
+  gone: 'Essa sala já acabou.',
 };
+
+const ROOM_ENDED: Record<Exclude<CloseReason, 'outdated'>, string> = {
+  removed: 'Você foi removido da sala.',
+  lost: 'A conexão caiu e não deu para voltar à sala.',
+  moved: 'Você abriu esta sala em outra aba. Ela continua por lá.',
+};
+
+/** Espera curta o bastante para nem mostrar o painel. */
+const BLINK_MS = 350;
 
 /** Passo máximo por quadro: depois de uma travada, o jogo não dá um salto. */
 const MAX_DT = 0.1;
@@ -63,6 +81,7 @@ export class App {
   readonly input: InputManager;
   readonly stage: Stage;
   readonly portraits: Portraits;
+  readonly server: ServerWatch;
   readonly flow = new StateMachine<AppState>('boot', APP_FLOW);
 
   session: RoomSession | null = null;
@@ -70,15 +89,20 @@ export class App {
   snap: RoundSnapshot | null = null;
   /** Segundos jogados na partida atual (conta para as recompensas por tempo). */
   matchSeconds = 0;
+  /** Código da sala para a qual a pessoa foi convidada por link. */
+  invite: string | null = null;
 
   private readonly screenRoot = document.getElementById('screen') as HTMLElement;
   private readonly overlayRoot = document.getElementById('overlay') as HTMLElement;
   private readonly toastRoot = document.getElementById('toasts') as HTMLElement;
+  private readonly banner = document.getElementById('banner') as HTMLElement;
   private screen: Screen | null = null;
   private readonly overlays: Overlay[] = [];
   private readonly covers = new ResizeObserver(() => this.measureCovers());
   /** Troca de tela pedida pela sala; aplicada entre quadros, nunca no meio de um. */
   private pending: AppState | null = null;
+  /** Partida em exibição. Se a sala já estiver em outra, a tela é refeita. */
+  private shownMatch = '';
   private last = 0;
 
   constructor(parts: AppParts) {
@@ -88,6 +112,7 @@ export class App {
     this.input = parts.input;
     this.stage = parts.stage;
     this.portraits = parts.portraits;
+    this.server = parts.server;
 
     this.flow.onChange((state) => this.mount(state));
     this.settings.events.on('change', () => this.applyGraphics());
@@ -100,9 +125,17 @@ export class App {
     });
   }
 
+  /** Abre o jogo. Com convite, na tela de entrar; com um lugar guardado, de volta à sala. */
   start(): void {
     this.applyGraphics();
-    this.go('home');
+    // Já acorda o servidor (se ele dorme) enquanto a pessoa ainda escolhe o que fazer.
+    this.server.check();
+    const seat = seatMemory.recall();
+    this.invite = readInvite(location.hash);
+    if (this.invite || seat) this.go('play');
+    else this.go('home');
+    if (seat && !this.invite) this.comeBack(seat);
+    window.addEventListener('hashchange', () => this.openInvite(readInvite(location.hash)));
     requestAnimationFrame((now) => {
       this.last = now;
       this.loop(now);
@@ -122,16 +155,85 @@ export class App {
     return { name, loadout: equipped };
   }
 
-  /** Entra numa sala (local ou online) e deixa a sala conduzir as telas. */
-  enterRoom(connect: Connect, entry: EntryCommand): RoomSession {
+  /**
+   * Entra numa sala online. Se o servidor estiver dormindo, espera com a pessoa
+   * até ele acordar. Sem servidor nenhum, `instead` diz o que fazer.
+   */
+  async enterOnline(entry: EntryCommand, instead?: () => void): Promise<void> {
+    let panel: Waiting | null = null;
+    let gaveUp = false;
+    const describe = (): [string, string] =>
+      this.server.state === 'waking'
+        ? ['Acordando o servidor', 'Ele dorme quando ninguém está jogando. Leva até um minuto, e só na primeira vez.']
+        : ['Procurando o servidor', 'Só um instante.'];
+    const late = setTimeout(() => {
+      const [title, text] = describe();
+      panel = openWaiting(this, { title, text, cancel: 'Deixar para lá', onCancel: () => (gaveUp = true) });
+    }, BLINK_MS);
+    const off = this.server.events.on('change', () => panel?.say(...describe()));
+    const found = await this.server.ready();
+    clearTimeout(late);
+    off();
+    (panel as Waiting | null)?.close();
+    // Desistiu, ou já foi para outra tela.
+    if (gaveUp || this.flow.current !== 'play') return;
+    if (found) this.enterRoom(this.overSocket(), entry);
+    else if (instead) instead();
+    else this.toast('O servidor online não respondeu. Tente de novo daqui a pouco.', 'bad');
+  }
+
+  /** A página recarregou no meio de uma sala: volta para o lugar guardado. */
+  private comeBack(token: string): void {
+    const session = this.enterRoom(this.overSocket(token), null);
+    const panel = openWaiting(this, {
+      title: 'Voltando para a sala', text: 'Seu lugar está guardado.', cancel: 'Desistir',
+      onCancel: () => {
+        this.leaveRoom();
+        this.go('home');
+      },
+    });
+    session.events.on('room', () => panel.close());
+    session.events.on('closed', () => panel.close());
+  }
+
+  /** Um link de convite foi aberto com o jogo já rodando. */
+  private openInvite(code: string | null): void {
+    if (!code) return;
+    if (this.session) {
+      this.toast(`Saia desta sala para entrar na ${code}.`);
+      return;
+    }
+    this.invite = code;
+    if (this.flow.current === 'play') return this.mount('play');
+    if (!this.flow.can('play')) this.go('home');
+    this.go('play');
+  }
+
+  private overSocket(resume?: string): Connect {
+    return socketTransport(serverUrl(), { page: browserPage, keep: seatMemory, resume });
+  }
+
+  /** Entra numa sala (local ou online) e deixa a sala conduzir as telas. Sem `entry`, retoma um lugar. */
+  enterRoom(connect: Connect, entry: EntryCommand | null): RoomSession {
     this.leaveRoom();
     const session = new RoomSession(connect);
+    const returning = entry === null;
     this.session = session;
     session.events.on('room', (room) => {
+      this.forgetInvite();
       if (room.stage === 'lobby') this.request('lobby');
     });
     session.events.on('match', (match) => {
-      if (match) this.request(match.phase === 'over' ? 'podium' : 'match');
+      if (!match) return;
+      const target = match.phase === 'over' ? 'podium' : 'match';
+      const stale = this.flow.current === target && match.id !== this.shownMatch;
+      this.shownMatch = match.id;
+      this.request(target);
+      if (stale) this.pending = target;
+    });
+    session.events.on('link', (up) => {
+      this.banner.hidden = up;
+      if (up) this.toast('De volta à sala!', 'good');
     });
     session.events.on('error', (code) => {
       this.audio.play('deny');
@@ -140,10 +242,13 @@ export class App {
     session.events.on('closed', (reason) => {
       if (this.session !== session) return;
       this.session = null;
-      this.toast(reason === 'removed' ? 'Você foi removido da sala.' : 'A conexão com o servidor caiu.', 'bad');
+      this.banner.hidden = true;
       if (this.flow.current !== 'play') this.request('home');
+      if (reason === 'outdated') this.askReload();
+      else if (returning && reason === 'lost') this.toast('Aquela sala já acabou.');
+      else this.toast(ROOM_ENDED[reason], 'bad');
     });
-    session.enter(entry);
+    if (entry) session.enter(entry);
     return session;
   }
 
@@ -151,6 +256,20 @@ export class App {
     this.session?.leave();
     this.session = null;
     this.snap = null;
+    this.banner.hidden = true;
+  }
+
+  /** O convite já foi usado: recarregar a página não deve entrar de novo. */
+  private forgetInvite(): void {
+    this.invite = null;
+    if (readInvite(location.hash)) history.replaceState(null, '', location.pathname + location.search);
+  }
+
+  private askReload(): void {
+    this.confirm(
+      { title: 'O jogo foi atualizado', text: 'Esta página é da versão anterior. Recarregue para jogar online.', yes: 'Recarregar', no: 'Agora não' },
+      () => location.reload(),
+    );
   }
 
   private request(state: AppState): void {
@@ -174,7 +293,8 @@ export class App {
 
   private applyPending(state: AppState): void {
     this.pending = null;
-    if (this.flow.can(state)) this.flow.go(state);
+    if (this.flow.current === state) this.mount(state);
+    else if (this.flow.can(state)) this.flow.go(state);
     // Nunca em silêncio: um pedido ignorado aparece para a pessoa como tela travada.
     else console.error(`A sala pediu "${state}", mas não se vai para lá a partir de "${this.flow.current}"`);
   }

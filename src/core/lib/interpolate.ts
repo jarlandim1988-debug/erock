@@ -33,5 +33,32 @@ function mixList(a: unknown[], b: unknown[], t: number): unknown[] {
   return a.length === b.length ? b.map((item, i) => mix(a[i], item, t)) : b;
 }
 
+/**
+ * Troca uma verdade velha por uma nova sem salto. `now` é o estado certo de
+ * agora; `from` e `to` são o que a tela mostrava e o que deveria mostrar no
+ * instante da troca. Com `k` indo de 1 a 0, a diferença some aos poucos.
+ * Segue as mesmas regras de `interpolate`.
+ */
+export function carry<T>(now: T, from: T, to: T, k: number): T {
+  return shift(now, from, to, k) as T;
+}
+
+function shift(now: unknown, from: unknown, to: unknown, k: number): unknown {
+  if (typeof now === 'number') return typeof from === 'number' && typeof to === 'number' ? now + (from - to) * k : now;
+  if (!isTree(now) || !isTree(from) || !isTree(to)) return now;
+  if (Array.isArray(now)) {
+    if (!Array.isArray(from) || !Array.isArray(to)) return now;
+    if (now.some(hasId)) {
+      const [before, after] = [from, to].map((list) => new Map(list.filter(hasId).map((item) => [item.id, item])));
+      return now.map((item) => (hasId(item) ? shift(item, before?.get(item.id), after?.get(item.id), k) : item));
+    }
+    return now.length === from.length && now.length === to.length ? now.map((item, i) => shift(item, from[i], to[i], k)) : now;
+  }
+  const [a, b] = [from as Record<string, unknown>, to as Record<string, unknown>];
+  return Object.fromEntries(Object.entries(now).map(([key, value]) => [key, key === 'id' ? value : shift(value, a[key], b[key], k)]));
+}
+
+const isTree = (v: unknown): v is object => typeof v === 'object' && v !== null;
+
 const hasId = (item: unknown): item is { id: string | number } =>
   typeof item === 'object' && item !== null && 'id' in item;

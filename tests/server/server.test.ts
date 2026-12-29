@@ -90,7 +90,7 @@ describe('servidor online', () => {
     expect(seen.room.seats.map((s) => s.name)).toEqual(['Bia', 'Leo']);
 
     leo.send({ t: 'ready', ready: true });
-    await bia.wait('room', (m) => m.room.seats.every((s) => s.ready || s.name === 'Bia'));
+    await settled(bia, (r) => r.seats[1]?.ready === true);
     bia.send({ t: 'start' });
     const [a, b] = await Promise.all([bia.wait('match'), leo.wait('match')]);
     expect(a.match?.minigame).toBe(b.match?.minigame);

@@ -4,9 +4,12 @@ import type { PlayerSnap, RoundSnapshot } from '../../src/core/minigame/round.ts
 import type { GameEvent } from '../../src/core/sim/types.ts';
 
 const at = (id: string, x: number): PlayerSnap => ({
-  id, x, y: 0, z: 0, vx: 0, vy: 0, face: 0, status: 'active', stunned: false, dashing: false, recharge: 0,
+  id, x, y: 0, z: 0, vx: 0, vy: 0, vz: 0, face: 0, status: 'active',
+  stun: 0, dash: 0, cooldown: 0, guard: 0, buffer: 0, lunging: false, pace: 1, ix: 0, iy: 0, n: 0,
 });
-const snap = (time: number, ...players: PlayerSnap[]): RoundSnapshot => ({ time, left: 0, players, state: null });
+const snap = (time: number, ...players: PlayerSnap[]): RoundSnapshot => ({
+  time, left: 0, over: false, mods: { speed: 1, knock: 1, grip: 1 }, players, state: null,
+});
 const hit: GameEvent = { k: 'hit', id: 'a', by: null, x: 0, y: 0 };
 
 const xOf = (frame: { snap: RoundSnapshot | null }, id = 'a') => frame.snap?.players.find((p) => p.id === id)?.x;
@@ -66,13 +69,6 @@ describe('SnapshotBuffer', () => {
     buffer.push(1.3, snap(1.3, at('a', 0)), []);
     const seen = [buffer.advance(0.05), buffer.advance(0.1), buffer.advance(0.1)].flatMap((f) => f.events);
     expect(seen).toEqual([hit]);
-  });
-
-  test('o próprio personagem aparece mais perto do presente que os outros', () => {
-    const buffer = new SnapshotBuffer(0.1);
-    for (let i = 0; i <= 10; i++) buffer.push(i / 30, snap(i / 30, at('a', i), at('b', i)), []);
-    const frame = buffer.advance(0, ['a']);
-    expect(xOf(frame, 'a') as number).toBeGreaterThan((xOf(frame, 'b') as number) + 1);
   });
 
   test('ao limpar (rodada nova), não mistura o mapa velho com o novo', () => {

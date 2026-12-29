@@ -66,6 +66,13 @@ export function matchScreen(app: App): Screen {
     feed, watching, center, shouts, fps,
   );
 
+  /** Quem está fora do app fica apagado: ali quem joga é um bot. */
+  const markSeat = (seat: SeatInfo): void => {
+    seats.set(seat.id, seat);
+    chips.get(seat.id)?.classList.toggle('is-away', seat.away);
+  };
+  session.room.seats.forEach(markSeat);
+
   const nameOf = (id: string): string => (mine.length === 1 && mine[0] === id ? 'Você' : (seats.get(id)?.name ?? '?'));
 
   // ----------------------------------------------------------------- fases
@@ -202,7 +209,7 @@ export function matchScreen(app: App): Screen {
   const offs = [
     session.events.on('match', (match) => match && match.phase !== 'over' && show(match)),
     session.events.on('game', onGame),
-    session.events.on('room', (room) => room.seats.forEach((s) => seats.set(s.id, s))),
+    session.events.on('room', (room) => room.seats.forEach(markSeat)),
   ];
   show(session.match);
 

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { interpolate } from '../../src/core/lib/interpolate.ts';
+import { carry, interpolate } from '../../src/core/lib/interpolate.ts';
 
 describe('interpolate', () => {
   test('números são misturados na proporção pedida', () => {
@@ -34,5 +34,26 @@ describe('interpolate', () => {
   test('null de um lado só não quebra', () => {
     expect(interpolate({ dono: null }, { dono: 3 }, 0.5)).toEqual({ dono: 3 });
     expect(interpolate({ dono: 3 }, { dono: null }, 0.5)).toEqual({ dono: null });
+  });
+});
+
+describe('carry', () => {
+  test('troca a notícia velha pela nova sem salto: a diferença some aos poucos', () => {
+    // A tela mostrava 10 e a notícia diz que ali era 12. Um instante depois o certo é 13.
+    const [shown, truth] = [{ x: 10 }, { x: 12 }];
+    expect(carry({ x: 13 }, shown, truth, 1)).toEqual({ x: 11 });
+    expect(carry({ x: 13 }, shown, truth, 0.5)).toEqual({ x: 12 });
+    expect(carry({ x: 13 }, shown, truth, 0)).toEqual({ x: 13 });
+  });
+
+  test('casa itens pelo id; o que não existia antes já aparece certo', () => {
+    const now = [{ id: 2, x: 20 }, { id: 9, x: 5 }];
+    expect(carry(now, [{ id: 1, x: 0 }, { id: 2, x: 14 }], [{ id: 2, x: 18 }], 0.5)).toEqual([{ id: 2, x: 18 }, { id: 9, x: 5 }]);
+  });
+
+  test('texto, booleano e null valem sempre os de agora', () => {
+    expect(carry({ s: 'b', on: true, dono: null }, { s: 'a', on: false, dono: 4 }, { s: 'a', on: false, dono: 2 }, 1)).toEqual({
+      s: 'b', on: true, dono: null,
+    });
   });
 });

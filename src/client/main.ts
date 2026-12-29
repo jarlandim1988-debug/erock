@@ -8,6 +8,8 @@ import { BrowserStorage } from './app/browser-storage.ts';
 import { AudioEngine } from './audio/audio.ts';
 import { InputManager } from './input/input.ts';
 import { prefersTouch } from './input/touch-pad.ts';
+import { hasRemoteServer, serverUrl } from './net/server-url.ts';
+import { ServerWatch, socketProbe } from './net/server-watch.ts';
 import { Portraits } from './render/portraits.ts';
 import { Stage } from './render/stage.ts';
 import { h } from './ui/dom.ts';
@@ -32,6 +34,7 @@ async function boot(): Promise<void> {
     input: new InputManager(settings),
     stage: new Stage(document.getElementById('stage') as HTMLCanvasElement),
     portraits: new Portraits(),
+    server: new ServerWatch(socketProbe(serverUrl()), { patient: hasRemoteServer }),
   });
   app.start();
 }
