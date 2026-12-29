@@ -23,17 +23,19 @@ describe('Área Instável', () => {
   test('a área anda, gira e encolhe ao longo da rodada', () => {
     const round = new Round(areaInstavel, ids(3), 2);
     const start = stateOf(round);
-    let traveled = 0;
+    const traveled = { x: 0, y: 0 };
     let turned = 0;
     let last = start;
     advance(round, 35, () => {
       pinToCenter(round)();
       const now = stateOf(round);
-      traveled += Math.hypot(now.x - last.x, now.y - last.y);
+      traveled.x += Math.abs(now.x - last.x);
+      traveled.y += Math.abs(now.y - last.y);
       turned += Math.abs(now.angle - last.angle);
       last = now;
     });
-    expect(traveled).toBeGreaterThan(4);
+    expect(traveled.x).toBeGreaterThan(2);
+    expect(traveled.y).toBeGreaterThan(1);
     expect(turned).toBeGreaterThan(2);
     expect(last.r).toBeLessThan(start.r * 0.75);
   });

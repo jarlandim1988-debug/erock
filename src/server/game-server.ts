@@ -17,8 +17,11 @@ const MAX_MESSAGE_BYTES = 2048;
 const MESSAGES_PER_SECOND = 180;
 const BURST = 360;
 const PING_INTERVAL_MS = 15_000;
-/** Tempo para voltar ao lugar: dá para sair do app, mandar o convite e voltar. */
-const HOLD_SECONDS = 180;
+/**
+ * Tempo para voltar ao lugar. No lobby é bem maior: quem criou a sala sai do app
+ * para chamar os amigos, e o convite não pode morrer enquanto isso.
+ */
+const HOLD_SECONDS = { lobby: 15 * 60, match: 3 * 60 };
 /** Conexão entupida: melhor pular um estado do que mostrar o passado. */
 const MAX_BACKLOG_BYTES = 24_000;
 
@@ -30,8 +33,8 @@ const MAX_BACKLOG_BYTES = 24_000;
 const DEFLATE = { serverMaxWindowBits: 13, zlibDeflateOptions: { level: 6, memLevel: 7 } };
 
 export interface GameServerOptions {
-  /** Por quanto tempo o lugar de quem caiu fica guardado. */
-  holdSeconds?: number;
+  /** Por quantos segundos o lugar de quem caiu fica guardado. */
+  hold?: typeof HOLD_SECONDS;
 }
 
 /** Uma pessoa. Sobrevive à troca de conexão: é o que permite cair e voltar. */
@@ -67,7 +70,7 @@ export interface GameServer {
  * upgrade é deixado para quem for de direito (em desenvolvimento, o Vite).
  */
 export function attachGameServer(http: Pick<Server, 'on' | 'off'>, options: GameServerOptions = {}): GameServer {
-  const { holdSeconds = HOLD_SECONDS } = options;
+  const { hold = HOLD_SECONDS } = options;
   const sockets = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE_BYTES, perMessageDeflate: DEFLATE });
   const links = new Set<Link>();
   const people = new Map<string, Person>();
@@ -176,7 +179,7 @@ export function attachGameServer(http: Pick<Server, 'on' | 'off'>, options: Game
     person.link = null;
     if (!person.room) return forget(person);
     person.room.away(person.id);
-    person.expiry = setTimeout(() => forget(person), holdSeconds * 1000);
+    person.expiry = setTimeout(() => forget(person), hold[person.room.stage] * 1000);
   }
 
   /** Retoma o lugar guardado, com a identidade de antes, nesta conexão. */

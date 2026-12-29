@@ -96,7 +96,7 @@ export function playScreen(app: App): Screen {
       screenHeader('Jogar', () => app.go('home')),
       h(
         'div', { class: 'side', 'data-cover': true },
-        h('div', { class: 'panel stack scroll' }, h('div', { class: 'field' }, h('label', { for: 'nome' }, 'Seu nome'), name), modes, status),
+        h('div', { class: 'panel stack scroll' }, h('div', { class: 'field' }, h('label', { for: 'nome' }, 'Seu nome'), name), status, modes),
       ),
     ),
     dispose() {

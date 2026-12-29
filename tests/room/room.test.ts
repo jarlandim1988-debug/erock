@@ -312,7 +312,8 @@ describe('durante a partida', () => {
     sent = [];
     room.back('c1');
     const header = sent.find((s) => s.to === 'c1' && s.msg.t === 'match')?.msg;
-    expect(header?.t === 'match' && header.match?.phase).toBe('intro');
+    // Exatamente onde parou: 1 s depois do início do primeiro anúncio, que dura 4.
+    expect(header?.t === 'match' && header.match).toMatchObject({ round: 1, phase: 'intro', phaseLeft: 3 });
   });
 
   test('quem saiu de vez enquanto estava ausente libera o lugar', () => {

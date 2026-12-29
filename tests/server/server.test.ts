@@ -66,7 +66,7 @@ async function settled(client: Client, when: (room: RoomInfo) => boolean): Promi
 
 beforeEach(async () => {
   http = createServer();
-  game = attachGameServer(http, { holdSeconds: 0.6 });
+  game = attachGameServer(http, { hold: { lobby: 0.6, match: 0.2 } });
   await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve));
   url = `ws://127.0.0.1:${(http.address() as AddressInfo).port}/ws`;
 });
@@ -164,6 +164,19 @@ describe('servidor online', () => {
     const late = await Client.connect();
     late.send({ t: 'resume', token: leo.token });
     expect((await late.wait('error')).code).toBe('gone');
+  });
+
+  test('no lobby a espera é maior: chamar os amigos demora; no meio da partida, ninguém espera tanto', async () => {
+    const inLobby = await pair();
+    inLobby.leo.socket.terminate();
+    const inMatch = await pair();
+    inMatch.bia.send({ t: 'start' });
+    await inMatch.bia.wait('snap');
+    inMatch.leo.socket.terminate();
+    // 0,4 s: já passou do limite da partida (0,2), mas não do lobby (0,6).
+    await settled(inMatch.bia, (room) => room.seats[1]?.bot === true);
+    expect((await settled(inLobby.bia, () => true)).seats.map((s) => s.name)).toEqual(['Bia', 'Leo']);
+    await settled(inLobby.bia, (room) => room.seats.length === 1);
   });
 
   test('sair de propósito não guarda lugar', async () => {

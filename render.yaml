@@ -1,0 +1,14 @@
+# Servidor das salas online na Render (https://render.com), no plano grátis.
+# Criar: https://render.com/deploy?repo=https://github.com/jarlandim1988-debug/erock
+# Depois de criado, ponha o endereço que a Render mostrar em .env.production.
+services:
+  - type: web
+    name: erock
+    runtime: node
+    # Sem esta linha a Render escolhe um plano pago.
+    plan: free
+    # A região mais perto do Brasil entre as que a Render oferece.
+    region: virginia
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /healthz

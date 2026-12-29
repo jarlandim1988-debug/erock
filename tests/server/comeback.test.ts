@@ -69,7 +69,7 @@ const playing = async (): Promise<RoomSession> => {
 
 beforeEach(async () => {
   http = createServer();
-  game = attachGameServer(http, { holdSeconds: 2 });
+  game = attachGameServer(http, { hold: { lobby: 2, match: 2 } });
   await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve));
   net = await new FragileNet((http.address() as AddressInfo).port).open();
   page = new Page();

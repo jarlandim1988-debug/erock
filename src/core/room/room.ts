@@ -12,6 +12,11 @@ export type { RoomKind } from './protocol.ts';
 export const MAX_SEATS = 8;
 export const ROUND_CHOICES = [3, 5, 7, 10] as const;
 const DEFAULT_ROUNDS = 5;
+/**
+ * Pela rede vai um estado a cada 3 passos: 20 por segundo. A tela prevê o que
+ * falta, e medindo não há diferença visível para 30; já os dados caem um terço.
+ */
+export const NETWORK_SNAPSHOT_EVERY = 3;
 
 /** Sala pública: começa sozinha depois deste tempo, completada com bots. */
 const PUBLIC_WAIT_SECONDS = 20;
@@ -34,7 +39,7 @@ export interface RoomOptions {
   /** Troca itens inexistentes por padrões. Injetado para a sala não depender do catálogo. */
   cleanLoadout: (loadout: Loadout) => Loadout;
   randomLoadout: (rng: Rng) => Loadout;
-  /** Envia um estado a cada N ticks: 1 localmente, 2 pela rede (30 por segundo). */
+  /** Envia um estado a cada N ticks. Padrão: todos (sala local). */
   snapshotEvery?: number;
 }
 
@@ -77,6 +82,10 @@ export class Room {
     return this.clients.length === 0;
   }
 
+  get stage(): RoomInfo['stage'] {
+    return this.match ? 'match' : 'lobby';
+  }
+
   /** Aceita gente nova? Usado pela partida rápida para achar uma sala. */
   get isOpen(): boolean {
     return !this.match && this.seats.filter((s) => !s.bot).length < MAX_SEATS;
@@ -86,7 +95,7 @@ export class Room {
     return {
       code: this.code,
       kind: this.kind,
-      stage: this.match ? 'match' : 'lobby',
+      stage: this.stage,
       host: this.host,
       rounds: this.rounds,
       seats: this.seats.map((s) => ({ ...s, loadout: { ...s.loadout } })),

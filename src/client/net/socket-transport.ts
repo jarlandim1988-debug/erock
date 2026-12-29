@@ -29,8 +29,8 @@ const TIMING = {
   proof: 2500,
   /** Espera antes da primeira nova tentativa; dobra a cada falha, até 4 s. */
   retry: 300,
-  /** Desiste depois disto: um pouco mais do que o servidor guarda o lugar. */
-  giveUp: 185_000,
+  /** Desiste depois disto: um pouco mais do que o maior tempo que o servidor guarda o lugar. */
+  giveUp: 15.5 * 60_000,
 };
 const MAX_RETRY = 4000;
 const QUICK_PINGS = 4;

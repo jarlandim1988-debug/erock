@@ -4,7 +4,7 @@ import type { MatchHeader } from '../../src/core/match/match.ts';
 import type { MinigameDef } from '../../src/core/minigame/minigame.ts';
 import type { PlayerSnap, RoundSnapshot } from '../../src/core/minigame/round.ts';
 import type { ClientMessage, RoomCommand, ServerMessage } from '../../src/core/room/protocol.ts';
-import { Room } from '../../src/core/room/room.ts';
+import { NETWORK_SNAPSHOT_EVERY, Room } from '../../src/core/room/room.ts';
 import { TICK } from '../../src/core/sim/tuning.ts';
 import type { GameEvent, PlayerInput } from '../../src/core/sim/types.ts';
 
@@ -40,11 +40,11 @@ export class FarRoom {
   private noise = 1;
   private events: GameEvent[] = [];
 
-  constructor(def: MinigameDef, options: { trip: number; jitter?: number; seed?: number }) {
+  constructor(def: MinigameDef, options: { trip: number; jitter?: number; seed?: number; every?: number }) {
     this.oneWay = options.trip / 2;
     this.jitter = options.jitter ?? 0;
     this.room = new Room({
-      code: 'LONGE', kind: 'private', seed: options.seed ?? 3, minigames: [def], snapshotEvery: 2,
+      code: 'LONGE', kind: 'private', seed: options.seed ?? 3, minigames: [def], snapshotEvery: options.every ?? NETWORK_SNAPSHOT_EVERY,
       cleanLoadout: (l) => l, randomLoadout: () => loadout,
       send: (to, message) => {
         if (to === 'eu') this.post(this.down, JSON.parse(JSON.stringify(message)) as ServerMessage);

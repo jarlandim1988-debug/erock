@@ -67,7 +67,9 @@ export class Predictor {
   private previous: RoundSnapshot | null = null;
   private latest: RoundSnapshot | null = null;
 
-  private shown = false;
+  /** O que a tela mostrou no quadro anterior, e se o jogo estava andando nele. */
+  private shown: RoundSnapshot | null = null;
+  private wasRunning = false;
   private correction: Correction | null = null;
   private correctionAge = 0;
 
@@ -81,8 +83,8 @@ export class Predictor {
     this.def = def;
     this.layout = layout;
     this.round = null;
-    this.base = this.previous = this.latest = this.correction = null;
-    this.news = this.shown = false;
+    this.base = this.previous = this.latest = this.shown = this.correction = null;
+    this.news = false;
     this.foretold = [];
     this.queue = [];
   }
@@ -120,17 +122,20 @@ export class Predictor {
     this.correctionAge += dt;
 
     const goal = this.running ? this.goal(now, dt, base.at) : base.at;
-    if (this.news) {
+    // A largada e o fim também mudam o instante mostrado, mesmo sem notícia nova.
+    if (this.news || this.running !== this.wasRunning) {
       // Como a tela estaria agora se a notícia não tivesse chegado: é daí que ela parte.
-      const before = this.shown && goal - this.at < 0.5 ? this.corrected(this.rehearse(goal)) : null;
+      // Se o jogo estava parado, ou ficou muito para trás, ela parte do que se via.
+      const continues = this.running && this.wasRunning && goal - this.at < 0.5;
+      const before = continues ? this.corrected(this.rehearse(goal)) : this.shown;
       this.restart(base);
-      const fresh = this.rehearse(goal);
-      this.correction = before && measure(before, fresh);
+      this.correction = before && measure(before, this.rehearse(goal));
       this.correctionAge = 0;
       this.news = false;
     }
-    this.shown = true;
-    return { snap: this.corrected(this.rehearse(goal)), events: this.flush() };
+    this.wasRunning = this.running;
+    this.shown = this.corrected(this.rehearse(goal));
+    return { snap: this.shown, events: this.flush() };
   }
 
   // ---------------------------------------------------------------- ensaio

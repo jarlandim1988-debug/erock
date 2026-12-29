@@ -1,6 +1,6 @@
 # Publica o jogo no GitHub Pages a cada mudança na main.
 # Exige um ajuste único no repositório: Settings > Pages > Source: GitHub Actions.
-# O Pages só entrega arquivos: lá se joga contra bots ou a dois no teclado, sem salas online.
+# O Pages só entrega arquivos. As salas online usam o servidor indicado em .env.production.
 name: Publicar no GitHub Pages
 
 on:

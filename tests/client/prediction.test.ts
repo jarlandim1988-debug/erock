@@ -134,6 +134,21 @@ describe('previsão: jogar longe do servidor como se fosse perto', () => {
     expect(news).toBeGreaterThan(cracked?.time ?? 99);
   });
 
+  test('segurar a direção antes do VALENDO não faz o boneco deslizar nem dar um pulo na largada', () => {
+    const far = new FarRoom(chaoQueCai, { trip: TRIP });
+    far.command({ t: 'start' });
+    far.until((match) => match.phase === 'playing', { x: 1 });
+    const start = far.time;
+    far.run(0.5, { x: 1 });
+    const path = far.seen(far.me);
+    const spawn = path[0]?.p.x as number;
+    for (const { time, p } of path) if (time < start - TICK / 2) expect(p.x).toBeCloseTo(spawn, 6);
+    const steps = path.slice(1).map(({ p }, i) => p.x - (path[i]?.p.x ?? 0));
+    // Correndo são 0,11 por quadro; na largada ele acelera para alcançar, sem saltar.
+    expect(Math.max(...steps)).toBeLessThan(0.33);
+    expect(path.at(-1)?.p.x).toBeGreaterThan(spawn + 2);
+  });
+
   test('ninguém se mexe antes do VALENDO, e a rodada seguinte começa limpa', () => {
     const far = new FarRoom(chaoQueCai, { trip: TRIP });
     far.command({ t: 'config', rounds: 3 });
