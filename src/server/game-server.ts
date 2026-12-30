@@ -7,6 +7,7 @@ import {
   type ClientMessage, type Profile, type RoomErrorCode, type ServerMessage,
 } from '../core/room/protocol.ts';
 import type { Room } from '../core/room/room.ts';
+import { packedPipe, plainPipe, type Pipe } from './pipe.ts';
 import { RoomRegistry } from './room-registry.ts';
 
 export const GAME_PATH = '/ws';
@@ -22,15 +23,6 @@ const PING_INTERVAL_MS = 15_000;
  * para chamar os amigos, e o convite não pode morrer enquanto isso.
  */
 const HOLD_SECONDS = { lobby: 15 * 60, match: 3 * 60 };
-/** Conexão entupida: melhor pular um estado do que mostrar o passado. */
-const MAX_BACKLOG_BYTES = 24_000;
-
-/**
- * Compressão com memória entre mensagens: um estado é quase igual ao anterior,
- * então encolhe ~8 vezes. A franquia de dados das hospedagens grátis é curta.
- * Janela de 13 bits: metade da memória do padrão, com o mesmo resultado.
- */
-const DEFLATE = { serverMaxWindowBits: 13, zlibDeflateOptions: { level: 6, memLevel: 7 } };
 
 export interface GameServerOptions {
   /** Por quantos segundos o lugar de quem caiu fica guardado. */
@@ -53,6 +45,7 @@ interface Person {
 /** Uma conexão aberta. */
 interface Link {
   readonly socket: WebSocket;
+  readonly pipe: Pipe;
   person: Person;
   alive: boolean;
   /** Balde de fichas: cada mensagem gasta uma, o tempo repõe. */
@@ -71,7 +64,7 @@ export interface GameServer {
  */
 export function attachGameServer(http: Pick<Server, 'on' | 'off'>, options: GameServerOptions = {}): GameServer {
   const { hold = HOLD_SECONDS } = options;
-  const sockets = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE_BYTES, perMessageDeflate: DEFLATE });
+  const sockets = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE_BYTES });
   const links = new Set<Link>();
   const people = new Map<string, Person>();
   const byToken = new Map<string, Person>();
@@ -85,16 +78,16 @@ export function attachGameServer(http: Pick<Server, 'on' | 'off'>, options: Game
     return encoded.text;
   };
 
-  const transmit = (socket: WebSocket, message: ServerMessage): void => {
+  const transmit = ({ socket, pipe }: Link, message: ServerMessage): void => {
     if (socket.readyState !== WebSocket.OPEN) return;
-    if (message.t === 'snap' && socket.bufferedAmount > MAX_BACKLOG_BYTES) return;
-    socket.send(encode(message));
+    if (message.t === 'snap' && pipe.clogged) return;
+    pipe.send(encode(message));
   };
 
   const send = (id: string, message: ServerMessage): void => {
     const person = people.get(id);
     if (!person) return;
-    if (person.link) transmit(person.link.socket, message);
+    if (person.link) transmit(person.link, message);
     if (message.t !== 'closed') return;
     // Tirado da sala: quem está conectado fica livre para entrar em outra.
     person.room = null;
@@ -107,25 +100,30 @@ export function attachGameServer(http: Pick<Server, 'on' | 'off'>, options: Game
   const onUpgrade = (request: IncomingMessage, socket: Duplex, head: Buffer): void => {
     const [path, query] = (request.url ?? '').split('?');
     if (path !== GAME_PATH) return;
-    const current = new URLSearchParams(query).get('v') === String(PROTOCOL);
-    sockets.handleUpgrade(request, socket, head, (ws) => (current ? open(ws) : refuse(ws)));
+    const params = new URLSearchParams(query);
+    const current = params.get('v') === String(PROTOCOL);
+    // `z=1`: a página sabe abrir mensagens comprimidas.
+    const packed = params.get('z') === '1';
+    sockets.handleUpgrade(request, socket, head, (ws) => (current ? open(ws, packed) : refuse(ws)));
   };
   http.on('upgrade', onUpgrade);
 
   function refuse(socket: WebSocket): void {
     socket.on('error', () => socket.terminate());
-    transmit(socket, { t: 'closed', reason: 'outdated' });
+    socket.send(encode({ t: 'closed', reason: 'outdated' }));
     socket.close();
   }
 
-  function open(socket: WebSocket): void {
-    const link: Link = { socket, person: newPerson(), alive: true, tokens: BURST, refilledAt: performance.now() };
+  function open(socket: WebSocket, packed: boolean): void {
+    const pipe = packed ? packedPipe(socket) : plainPipe(socket);
+    const link: Link = { socket, pipe, person: newPerson(), alive: true, tokens: BURST, refilledAt: performance.now() };
     link.person.link = link;
     links.add(link);
     socket.on('pong', () => (link.alive = true));
     socket.on('error', () => socket.terminate());
     socket.on('close', () => {
       links.delete(link);
+      pipe.dispose();
       hangUp(link);
     });
     socket.on('message', (data, isBinary) => {
@@ -137,7 +135,7 @@ export function attachGameServer(http: Pick<Server, 'on' | 'off'>, options: Game
       }
       const message = isBinary ? null : decode(data);
       if (message) route(link, message);
-      else transmit(socket, { t: 'error', code: 'bad-message' });
+      else transmit(link, { t: 'error', code: 'bad-message' });
     });
   }
 
@@ -145,7 +143,7 @@ export function attachGameServer(http: Pick<Server, 'on' | 'off'>, options: Game
     const { person } = link;
     switch (message.t) {
       case 'ping':
-        return transmit(link.socket, { t: 'pong', at: message.at });
+        return transmit(link, { t: 'pong', at: message.at });
       case 'resume':
         return resume(link, message.token);
       case 'create':
@@ -185,7 +183,7 @@ export function attachGameServer(http: Pick<Server, 'on' | 'off'>, options: Game
   /** Retoma o lugar guardado, com a identidade de antes, nesta conexão. */
   function resume(link: Link, token: string): void {
     const person = byToken.get(token);
-    if (!person?.room) return transmit(link.socket, { t: 'error', code: 'gone' });
+    if (!person?.room) return transmit(link, { t: 'error', code: 'gone' });
     if (person === link.person) return;
     forget(link.person);
     if (person.expiry) clearTimeout(person.expiry);
@@ -195,8 +193,8 @@ export function attachGameServer(http: Pick<Server, 'on' | 'off'>, options: Game
     person.link = link;
     link.person = person;
     if (previous) {
-      transmit(previous.socket, { t: 'closed', reason: 'moved' });
-      previous.socket.close();
+      transmit(previous, { t: 'closed', reason: 'moved' });
+      previous.pipe.close();
       person.room.away(person.id);
     }
     welcome(person);

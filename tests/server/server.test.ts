@@ -2,6 +2,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { WebSocket } from 'ws';
+import { Unpacker } from '../../src/client/net/unpacker.ts';
 import { PROTOCOL, type ClientMessage, type RoomInfo, type ServerMessage } from '../../src/core/room/protocol.ts';
 import { attachGameServer, type GameServer } from '../../src/server/game-server.ts';
 
@@ -18,10 +19,17 @@ class Client {
   readonly messages: ServerMessage[] = [];
   readonly socket: WebSocket;
   closed = false;
+  /** Quantos quadros vieram comprimidos. */
+  binaries = 0;
 
   constructor(socket: WebSocket) {
     this.socket = socket;
-    socket.on('message', (data) => this.messages.push(JSON.parse(String(data)) as ServerMessage));
+    const unpacker = new Unpacker();
+    socket.on('message', (data: Buffer, isBinary) => {
+      if (isBinary) this.binaries++;
+      const texts = isBinary ? unpacker.push(new Uint8Array(data)) : [String(data)];
+      for (const text of texts) this.messages.push(JSON.parse(text) as ServerMessage);
+    });
     socket.on('close', () => (this.closed = true));
     socket.on('error', () => {});
   }
@@ -29,8 +37,9 @@ class Client {
     const welcome = this.messages.findLast((m) => m.t === 'welcome');
     return welcome?.t === 'welcome' ? welcome.token : '';
   }
-  static async connect(version: number = PROTOCOL): Promise<Client> {
-    const socket = new WebSocket(`${url}?v=${version}`);
+  static async connect(version: number = PROTOCOL, packed = true): Promise<Client> {
+    // Sem a compressão da conexão: há hospedagem que a descarta no caminho.
+    const socket = new WebSocket(`${url}?v=${version}${packed ? '&z=1' : ''}`, { perMessageDeflate: false });
     const client = new Client(socket);
     open.push(client);
     await new Promise((resolve, reject) => {
@@ -227,8 +236,12 @@ describe('servidor online', () => {
     expect((await bia.wait('pong')).at).toBe(1234.5);
   });
 
-  test('os estados viajam comprimidos: a franquia de dados da hospedagem é curta', async () => {
-    const { bia } = await pair();
+  /** Joga um instante e compara o que passou no fio com o que as mensagens diziam. */
+  const traffic = async (packed: boolean) => {
+    const bia = await Client.connect(PROTOCOL, packed);
+    bia.send({ t: 'create', profile: profile('Bia') });
+    await bia.wait('room');
+    bia.send({ t: 'addBot' });
     bia.send({ t: 'start' });
     await bia.wait('snap');
     const wire = () => (bia.socket as unknown as { _socket: { bytesRead: number } })._socket.bytesRead;
@@ -236,7 +249,36 @@ describe('servidor online', () => {
     await new Promise((r) => setTimeout(r, 700));
     const plain = JSON.stringify(bia.messages.slice(count)).length;
     expect(plain).toBeGreaterThan(5000);
-    expect((wire() - bytes) / plain).toBeLessThan(0.35);
+    return { bia, ratio: (wire() - bytes) / plain };
+  };
+
+  test('o jogo comprime sozinho: não depende de a hospedagem deixar passar a compressão da conexão', async () => {
+    const { bia, ratio } = await traffic(true);
+    expect(ratio).toBeLessThan(0.2);
+    // E nada se perde nem troca de ordem.
+    const times = bia.messages.flatMap((m) => (m.t === 'snap' ? [m.at] : []));
+    expect(times.length).toBeGreaterThan(8);
+    expect(times).toEqual([...times].sort((x, y) => x - y));
+    expect(new Set(times).size).toBe(times.length);
+  });
+
+  test('página antiga, que não sabe abrir o comprimido, continua recebendo texto', async () => {
+    const { bia, ratio } = await traffic(false);
+    expect(ratio).toBeGreaterThan(0.9);
+    expect(bia.binaries).toBe(0);
+  });
+
+  test('comprimida ou não, a despedida chega antes de a conexão fechar', async () => {
+    for (const packed of [true, false]) {
+      const bia = await Client.connect(PROTOCOL, packed);
+      bia.send({ t: 'create', profile: profile('Bia') });
+      await bia.wait('room');
+      const again = await Client.connect(PROTOCOL, packed);
+      again.send({ t: 'resume', token: bia.token });
+      expect((await bia.wait('closed')).reason).toBe('moved');
+      for (let i = 0; i < 100 && !bia.closed; i++) await new Promise((r) => setTimeout(r, 10));
+      expect(bia.closed).toBe(true);
+    }
   });
 
   test('sala vazia some e o código deixa de valer', async () => {

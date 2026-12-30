@@ -52,7 +52,7 @@ Para criar outro (numa cópia do projeto, por exemplo):
 O que esperar do plano grátis:
 
 - **Dorme sem uso.** Depois de 15 minutos sem ninguém, leva até 1 minuto para acordar. O jogo avisa e espera.
-- **5 GB de tráfego por mês**, o que dá mais de 50 horas de partida com 4 amigos.
+- **5 GB de tráfego por mês**, o que dá umas 80 horas de partida com 4 amigos e 4 bots. Se acabar, a Render desliga o servidor até o mês virar.
 - **Fica nos Estados Unidos** (a Render não tem servidor no Brasil). O jogo prevê o movimento para esconder a distância.
 - Se a Render pedir cartão, confira se o plano escolhido é **Free**.
 

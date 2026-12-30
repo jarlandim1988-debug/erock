@@ -1,5 +1,6 @@
 import { PROTOCOL, type ClientMessage, type ServerMessage } from '../../core/room/protocol.ts';
 import type { Connect, Transport, TransportHandlers } from './transport.ts';
+import { Unpacker } from './unpacker.ts';
 
 /**
  * A página está à vista? No celular, trocar de app esconde a página, congela os
@@ -77,7 +78,7 @@ class SocketTransport implements Transport {
   private pongs = 0;
 
   constructor(url: string, options: SocketOptions, handlers: TransportHandlers) {
-    this.url = `${url}?v=${PROTOCOL}`;
+    this.url = `${url}?v=${PROTOCOL}&z=1`;
     this.handlers = handlers;
     this.page = options.page;
     this.keep = options.keep;
@@ -117,6 +118,8 @@ class SocketTransport implements Transport {
   private open(): void {
     clearTimeout(this.retryTimer);
     const socket = new WebSocket(this.url);
+    const unpacker = new Unpacker();
+    socket.binaryType = 'arraybuffer';
     this.socket = socket;
     this.heardAt = performance.now();
     socket.onopen = () => {
@@ -127,10 +130,22 @@ class SocketTransport implements Transport {
     socket.onmessage = ({ data }) => {
       if (socket !== this.socket) return;
       this.heardAt = performance.now();
+      let texts: string[];
       try {
-        this.receive(JSON.parse(String(data)) as ServerMessage);
+        texts = typeof data === 'string' ? [data] : unpacker.push(new Uint8Array(data as ArrayBuffer));
       } catch (error) {
-        console.error('Mensagem inválida do servidor', error);
+        // Perdeu o fio da compressão, que depende das mensagens anteriores: só recomeçando.
+        console.error('Dados corrompidos', error);
+        this.replace();
+        return;
+      }
+      for (const text of texts) {
+        if (socket !== this.socket) return;
+        try {
+          this.receive(JSON.parse(text) as ServerMessage);
+        } catch (error) {
+          console.error('Mensagem inválida do servidor', error);
+        }
       }
     };
     socket.onclose = () => {

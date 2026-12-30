@@ -237,6 +237,7 @@ Pronto: ele entra no sorteio, no tutorial, na vitrine da tela inicial e nos **te
 - **Autoridade:** toda mensagem passa por `parseClientMessage`, que devolve só campos conhecidos com os tipos certos. A sala confere se o lugar pertence a quem mandou, e a física corta entrada maior que 1.
 - **Abuso:** mensagens limitadas a 2 KB e 180 por segundo; passou disso, desconecta.
 - **Salas:** privada por código ou link (`#sala=KBCD`), pública para desconhecidos (começa sozinha em 20 s e completa com bots) e local.
+- **Tráfego:** os estados saem comprimidos (~10 vezes menores) por código do próprio jogo: `server/pipe.ts` comprime, `client/net/unpacker.ts` abre. A compressão embutida no WebSocket não serve, porque intermediários a descartam sem avisar. Foi o que aconteceu na Render: o consumo real saiu seis vezes maior que o medido em casa. Página que não pede `z=1` recebe texto puro.
 - **Versão:** a conexão informa `PROTOCOL`. Página antiga guardada em cache recebe um pedido para recarregar, em vez de falhar aos poucos. Suba o número ao mudar o protocolo.
 
 ### Previsão: por que longe parece perto
@@ -278,5 +279,5 @@ Dados salvos são lidos de forma defensiva: arquivo corrompido, antigo ou editad
 |---|---|
 | A previsão supõe que os outros mantêm a direção: numa virada brusca, eles deslizam por um instante | Aceitável até ~200 ms; acima disso, um servidor mais perto resolve melhor que código |
 | Economia salva no aparelho | `RemoteEconomy` + contas |
-| Um processo de servidor, sem salas divididas entre máquinas. Medido: uma sala com 4 pessoas usa ~6% de um núcleo e ~14 MB por hora por pessoa | Medir com tráfego real e, se preciso, dividir salas entre processos |
+| Um processo de servidor, sem salas divididas entre máquinas. Medido: uma sala com 4 pessoas e 4 bots usa ~6% de um núcleo e ~15 MB por hora por pessoa | Medir com tráfego real e, se preciso, dividir salas entre processos |
 | Reiniciar o servidor (uma publicação nova, por exemplo) encerra as partidas em andamento | Guardar as salas fora do processo |
